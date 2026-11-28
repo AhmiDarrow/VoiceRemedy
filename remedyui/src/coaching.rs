@@ -163,6 +163,11 @@ pub fn review_notes(intervals: &[i32], base: i32, values: &[Sample]) -> Vec<Note
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SingingResult {
+    // Kept for rounds carried over from the earlier app, which dated them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
     pub exercise: String,
     pub seconds: f64,
     pub samples: usize,

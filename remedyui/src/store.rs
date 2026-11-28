@@ -41,9 +41,9 @@ impl Default for Preferences {
 #[derive(Clone, Debug)]
 pub struct Store(pub Option<PathBuf>);
 
-const PREFERENCES: &str = "preferences.json";
-const SESSIONS: &str = "sessions.json";
-const SONGS: &str = "songs.json";
+pub(crate) const PREFERENCES: &str = "preferences.json";
+pub(crate) const SESSIONS: &str = "sessions.json";
+pub(crate) const SONGS: &str = "songs.json";
 
 impl Store {
     fn read<T: DeserializeOwned>(&self, name: &str) -> Option<T> {
@@ -61,7 +61,7 @@ impl Store {
             .collect()
     }
 
-    fn write(&self, name: &str, value: &impl Serialize) -> std::io::Result<()> {
+    pub(crate) fn write(&self, name: &str, value: &impl Serialize) -> std::io::Result<()> {
         let dir: &Path = self
             .0
             .as_deref()

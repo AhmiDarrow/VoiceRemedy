@@ -106,10 +106,10 @@ impl Tr {
     /// The text of a spoken clip.
     pub fn coach(self, key: &str) -> String {
         let english = CONTENT.coach_text.get(key);
-        if self.locale() == 0 {
-            if let Some(line) = english {
-                return line.clone();
-            }
+        if self.locale() == 0
+            && let Some(line) = english
+        {
+            return line.clone();
         }
         let full = format!("coach.{key}");
         self.find(&full).map(str::to_owned).or_else(|| english.cloned()).unwrap_or(full)

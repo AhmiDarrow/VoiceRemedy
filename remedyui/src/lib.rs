@@ -5,6 +5,7 @@ pub mod coaching;
 pub mod data;
 pub mod i18n;
 pub mod importer;
+pub mod legacy;
 pub mod pitch;
 pub mod session;
 pub mod song;
@@ -31,6 +32,10 @@ pub fn config() -> AppConfig {
 
 /// Opens the coach with the platform's sound.
 pub fn app(app: &App) {
+    if let Some(data) = app.data_dir() {
+        let profiles = legacy::profiles(&data);
+        legacy::import(&Store(Some(data)), &profiles);
+    }
     open(app, remedy_ui::playback::platform_host().ok(), |_| {});
 }
 

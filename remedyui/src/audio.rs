@@ -75,7 +75,7 @@ pub fn wav(bytes: &[u8]) -> Option<Vec<f32>> {
         } else if id == b"data" {
             let (channels, rate) = format?;
             let all: Vec<f32> =
-                body.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32_768.0).collect();
+                body.as_chunks().0.iter().map(|&b| f32::from(i16::from_le_bytes(b)) / 32_768.0).collect();
             let mono: Vec<f32> = all
                 .chunks_exact(usize::from(channels))
                 .map(|f| f.iter().sum::<f32>() / f.len() as f32)

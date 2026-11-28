@@ -458,7 +458,6 @@ impl Page {
             data::CONTENT.songs.iter().enumerate().filter(|(_, s)| tr.song_matches(s, &q)).map(|(i, _)| i).collect::<Vec<_>>()
         };
         let count = {
-            let matching = matching.clone();
             move || {
                 let n = matching().len();
                 tr.fill(&tr.plural_key("songbook.count", n), &[("count", &n.to_string())])
@@ -468,7 +467,6 @@ impl Page {
         let list = region(ui, matching, move |found| page.songs(found));
         let clear = field.clone();
         let empty = {
-            let matching = matching.clone();
             self.shown(
                 move || matching().is_empty(),
                 centered(ui).child(w::text(ui, tr.t("songbook.empty"))).child(self.button("songbook.showAll", move || {

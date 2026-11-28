@@ -461,11 +461,11 @@ impl Session {
                 && seconds >= p.cue_ended + 0.25
                 && reading.clarity >= 0.84;
             // A frame counts only once per analysis interval, even when readings bunch up.
-            if let (true, Some(cents), Some((_, phase))) = (eligible, cents, current) {
-                if seconds - p.last_sample >= 0.075 {
-                    p.values.push(Sample { cents, midi: midi_number(reading.hz), step: phase.step });
-                    p.last_sample = seconds;
-                }
+            if let (true, Some(cents), Some((_, phase))) = (eligible, cents, current)
+                && seconds - p.last_sample >= 0.075
+            {
+                p.values.push(Sample { cents, midi: midi_number(reading.hz), step: phase.step });
+                p.last_sample = seconds;
             }
         }
         if let Some(last) = readings.last() {

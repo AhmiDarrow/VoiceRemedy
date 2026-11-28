@@ -23,6 +23,7 @@ path = "src/main.rs"
 remedy-ui = { path = "../../Projects/RemedyUI/crates/remedy-ui", features = ["playback"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+leveldb-core = "0.1"
 
 [dev-dependencies]
 remedy-ui = { path = "../../Projects/RemedyUI/crates/remedy-ui", features = ["playback", "headless", "devtools"] }
