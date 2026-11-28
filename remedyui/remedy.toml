@@ -1,0 +1,27 @@
+# Packaging (`cargo remedy package`); see README.md.
+
+[app]
+name = "VoiceRemedy"
+id = "com.ahmidarrow.voiceremedy"
+publisher = "Ahmi Darrow"
+description = "Find your voice, one gentle practice at a time."
+icon = "../src-tauri/icons/icon.png"
+
+# Takes over the shipped Tauri NSIS per-user install. The program comes first. Its data
+# (%LOCALAPPDATA%\com.ahmidarrow.voiceremedy) is not named here, so Setup never touches it;
+# the app imports from it on first launch.
+[windows.replaces]
+uninstall_key = "VoiceRemedy"
+files = ["voice-remedy.exe", "uninstall.exe"]
+registry = ['Software\Ahmi Darrow\VoiceRemedy']
+
+[android]
+targets = ["aarch64-linux-android", "armv7-linux-androideabi"]
+# The engine's floor (the shipped app allowed 24).
+min_api = 26
+target_api = 36
+# The key the shipped APKs are signed with: an update signed by any other is refused.
+# Password in REMEDY_ANDROID_KEYSTORE_PASSWORD. key_alias must name the key in that file.
+keystore = "../../Keys/VoiceRemedy/voiceremedy-release.jks"
+key_alias = "release"
+permissions = ["microphone"]
