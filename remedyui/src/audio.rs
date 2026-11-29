@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::task::{Context, Poll, Wake, Waker};
 
 use remedy_ui::playback::{
-    AudioFeed, AudioFormat, Latency, MediaHost, MediaSource, Microphone, MicrophoneOptions, MicrophoneState,
+    AudioFeed, AudioFormat, Latency, MediaError, MediaHost, MediaSource, Microphone, MicrophoneOptions, MicrophoneState,
     Sample, open_source, resample,
 };
 
@@ -142,6 +142,8 @@ pub fn melody(midis: &[i32], beats: Option<&[f64]>, bpm: Option<f64>, breaks: &[
 pub struct Listener {
     mic: Microphone,
     readings: Receiver<Pitch>,
+    /// It has been listening, so a failure now means the device went away.
+    heard: std::cell::Cell<bool>,
 }
 
 impl Listener {
@@ -166,20 +168,33 @@ impl Listener {
                 held.drain(..held.len() - window);
             }
         });
-        Listener { mic, readings }
+        Listener { mic, readings, heard: std::cell::Cell::new(false) }
     }
 
     pub fn is_listening(&self) -> bool {
-        self.mic.state() == MicrophoneState::Listening
+        let on = self.mic.state() == MicrophoneState::Listening;
+        if on {
+            self.heard.set(true);
+        }
+        on
     }
 
-    /// Why it cannot be heard, once the device failed or went away.
-    pub fn failure(&self) -> Option<String> {
-        (self.mic.state() == MicrophoneState::Failed).then(|| {
-            self.mic.error().map_or_else(
-                || "We could not start the microphone. Please try again.".to_owned(),
-                |e| e.to_string(),
-            )
+    /// Why it cannot be heard, once the device failed (`lost` once it had been listening), in
+    /// the shipped app's words, which the catalogs translate.
+    pub fn failure(&self, lost: &str) -> Option<String> {
+        if self.mic.state() != MicrophoneState::Failed {
+            return None;
+        }
+        Some(if self.heard.get() {
+            lost.to_owned()
+        } else {
+            match self.mic.error() {
+                Some(MediaError::Denied(_)) => "Microphone access was declined. Allow the microphone in your app or browser settings, then try again.",
+                Some(MediaError::NotFound(_)) => "No microphone was found. Connect a microphone, then try again.",
+                Some(MediaError::Device(_)) => "The microphone is busy or unavailable. Close other recording apps and try again.",
+                _ => "We could not start the microphone. Please try again.",
+            }
+            .to_owned()
         })
     }
 

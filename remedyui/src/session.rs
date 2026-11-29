@@ -135,6 +135,10 @@ pub struct State {
     pub finder_live: Signal<Option<f64>>,
     pub finder_note: Signal<Option<i32>>,
     pub finder_error: Signal<String>,
+    /// Updates install without asking.
+    pub auto_update: Signal<bool>,
+    /// A song is being opened or analysed, or one is loaded in the open importer.
+    pub importing: Signal<bool>,
 }
 
 pub struct Session {
@@ -143,6 +147,7 @@ pub struct Session {
     pub s: State,
     pub store: Store,
     pub host: Option<Host>,
+    pub updates: crate::update::Updates,
     live: RefCell<Live>,
     generation: Cell<u64>,
 }
@@ -185,8 +190,11 @@ impl Session {
             finder_live: sig(None),
             finder_note: sig(None),
             finder_error: sig(String::new()),
+            auto_update: sig(prefs.auto_update),
+            importing: sig(false),
         };
-        Rc::new(Session { app, ui, s, store, host, live: RefCell::default(), generation: Cell::new(0) })
+        let updates = crate::update::Updates::new();
+        Rc::new(Session { app, ui, s, store, host, updates, live: RefCell::default(), generation: Cell::new(0) })
     }
 
     pub fn finding(&self) -> bool {
@@ -199,6 +207,12 @@ impl Session {
             || self.s.speaking.get()
             || self.s.previewing.get()
             || self.finding()
+    }
+
+    /// Nothing would be cut off by the app restarting: no lesson, microphone, preview, sound
+    /// or song import under way. Tracked.
+    pub fn safe_to_restart(&self) -> bool {
+        !self.active() && !self.s.hearing.get() && !self.s.importing.get()
     }
 
     fn busy_now(&self) -> bool {
@@ -425,7 +439,7 @@ impl Session {
         let mut live = self.live.borrow_mut();
         let Some(p) = live.practice.as_mut() else { return };
         let Some(listener) = p.listener.as_ref() else { return };
-        if let Some(message) = listener.failure() {
+        if let Some(message) = listener.failure("The microphone disconnected. Reconnect it and start again.") {
             drop(live);
             self.fail(message);
             return;
@@ -667,7 +681,10 @@ impl Session {
         self.stop_voice();
         self.s.placement.set(None);
         if key == "octave" || key == "no-signal" {
-            self.open_panel(Panel::Finder);
+            // Opens the finder; one already open stays open.
+            if untracked(self.s.panel) != Panel::Finder {
+                self.open_panel(Panel::Finder);
+            }
             return;
         }
         let lesson = untracked(self.s.lesson);
@@ -797,7 +814,7 @@ impl Session {
         let mut live = self.live.borrow_mut();
         let Some(find) = live.find.as_mut() else { return };
         let Some(listener) = find.listener.as_ref() else { return };
-        if let Some(message) = listener.failure() {
+        if let Some(message) = listener.failure("The microphone disconnected. Please try again.") {
             drop(live);
             self.end_find(Finder::Ready);
             self.s.finder_error.set(message);
@@ -851,6 +868,7 @@ impl Session {
             mode: self.s.mode.get(),
             lesson_id: Some(self.s.lesson.with(|l| l.id.clone())),
             locale: Some(crate::i18n::LOCALES[self.s.locale.get()].0.to_owned()),
+            auto_update: self.s.auto_update.get(),
         };
         if self.store.save_preferences(&prefs).is_err() {
             self.s.error.set("Your session is ready, but its settings could not be saved on this device.".into());

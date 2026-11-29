@@ -10,6 +10,10 @@ icon = "../src-tauri/icons/icon.png"
 # Takes over the shipped Tauri NSIS per-user install. The program comes first. Its data
 # (%LOCALAPPDATA%\com.ahmidarrow.voiceremedy) is not named here, so Setup never touches it;
 # the app imports from it on first launch.
+[windows]
+# In-app updates run Setup silently; it reopens the app.
+relaunch_after_update = true
+
 [windows.replaces]
 uninstall_key = "VoiceRemedy"
 files = ["voice-remedy.exe", "uninstall.exe"]
@@ -24,4 +28,5 @@ target_api = 36
 # Password in REMEDY_ANDROID_KEYSTORE_PASSWORD. key_alias must name the key in that file.
 keystore = "../../Keys/VoiceRemedy/voiceremedy-release.jks"
 key_alias = "release"
-permissions = ["microphone"]
+# The microphone; fetching updates, and handing a verified one to Android's installer.
+permissions = ["microphone", "internet", "android.permission.REQUEST_INSTALL_PACKAGES"]
