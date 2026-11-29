@@ -1,116 +1,72 @@
-name: Release
+name: Sign Android APK
 
-# Push a v<version> tag to build and publish a release.
-# Run manually without a tag to build the installers as workflow artifacts only.
+# Signs the APK on a draft release with the Android release key, so the keystore never
+# leaves the repository secrets. Run by hand only; nothing here runs on tags or publishing.
+#
+# Before running: upload VoiceRemedy_<version>_universal-unsigned.apk to the draft release
+# v<version>. This job replaces it with VoiceRemedy_<version>_universal.apk, signed with the
+# release key, after checking the certificate.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to (re)publish, e.g. v0.7.1. Leave empty for a build-only dry run."
-        required: false
-        default: ""
+        description: "Draft release tag, e.g. v1.0.0"
+        required: true
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref }}
+  group: sign-apk-${{ inputs.tag }}
   cancel-in-progress: false
 
 env:
-  CARGO_TERM_COLOR: always
   # SHA-256 of the dedicated release certificate introduced in 0.7.1.
   # The keystore that signed 0.7.0 (94d70554…) is no longer available, so
-  # 0.7.0 users must uninstall once before installing 0.7.1.
+  # 0.7.0 users must uninstall once before installing 0.7.1 or later.
   EXPECTED_APK_CERT_SHA256: 69f473e9a62c68b72b5d32b3c7e9198d1d3c2353df4aae35d9b7578ad2ee9215
 
 jobs:
-  meta:
-    name: Resolve version
-    runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.meta.outputs.tag }}
-      version: ${{ steps.meta.outputs.version }}
-      publish: ${{ steps.meta.outputs.publish }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-      - id: meta
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION=$(node -p "require('./package.json').version")
-          if [ -n "${{ github.event.inputs.tag }}" ]; then TAG="${{ github.event.inputs.tag }}"; PUBLISH=true
-          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then TAG="${{ github.ref_name }}"; PUBLISH=true
-          else TAG="v${VERSION}"; PUBLISH=false; fi
-          node scripts/check-version.mjs "$TAG"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
-          echo "Release $TAG (version $VERSION, publish=$PUBLISH)"
-
-  build-windows:
-    name: Windows installer
-    needs: meta
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri -> target
-      - run: npm ci
-      - run: npm test
-      - name: Build NSIS installer
-        run: npm run desktop:build
-      - name: Stage installer
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION="${{ needs.meta.outputs.version }}"
-          mkdir -p out
-          SRC=$(ls src-tauri/target/release/bundle/nsis/*_"${VERSION}"_x64-setup.exe)
-          cp "$SRC" "out/VoiceRemedy-${VERSION}-Windows-Setup.exe"
-          ls -la out
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-installer
-          path: out/*.exe
-          if-no-files-found: error
-
-  build-android:
-    name: Android / Fire APK
-    needs: meta
+  sign:
+    name: Sign APK on the draft release
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - run: npm ci
-      - run: npm test
-      - name: Build web app and sync Capacitor
-        run: npm run android:sync
+      - name: Check the release
+        id: meta
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::Tag must look like v1.2.3."
+            exit 1
+          fi
+          VERSION="${BASH_REMATCH[1]}"
+          # Only a draft: signing a published release would change files latest.json describes.
+          DRAFT=$(gh release view "$TAG" --json isDraft -q .isDraft)
+          if [ "$DRAFT" != "true" ]; then
+            echo "::error::$TAG is not a draft release."
+            exit 1
+          fi
+          echo "unsigned=VoiceRemedy_${VERSION}_universal-unsigned.apk" >> "$GITHUB_OUTPUT"
+          echo "final=VoiceRemedy_${VERSION}_universal.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Download the unsigned APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          UNSIGNED: ${{ steps.meta.outputs.unsigned }}
+        run: |
+          set -euo pipefail
+          mkdir -p in
+          gh release download "$TAG" --pattern "$UNSIGNED" --dir in
+          test -s "in/$UNSIGNED"
+
       - name: Install release keystore
         shell: bash
         env:
@@ -134,81 +90,47 @@ jobs:
           chmod 600 "$SIGN_DIR"/*
           test -s "$SIGN_DIR/release.jks"
           echo "Release keystore installed."
-      - name: Assemble release APK
-        working-directory: android
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
-      - name: Sign release APK and verify certificate
+
+      - name: Sign APK and verify certificate
         shell: bash
+        env:
+          UNSIGNED: ${{ steps.meta.outputs.unsigned }}
+          FINAL: ${{ steps.meta.outputs.final }}
         run: |
           set -euo pipefail
           SIGN_DIR="$RUNNER_TEMP/voiceremedy-signing"
-          cleanup() { rm -f "$SIGN_DIR/store.pass" "$SIGN_DIR/key.pass"; }
+          cleanup() { rm -f "$SIGN_DIR/store.pass" "$SIGN_DIR/key.pass" "$SIGN_DIR/release.jks"; }
           trap cleanup EXIT
-          VERSION="${{ needs.meta.outputs.version }}"
-          UNSIGNED=android/app/build/outputs/apk/release/app-release-unsigned.apk
-          if [ ! -f "$UNSIGNED" ]; then
-            UNSIGNED=$(find android/app/build/outputs/apk/release -name '*.apk' -print -quit)
-          fi
-          test -n "$UNSIGNED" && test -f "$UNSIGNED"
           BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
           ALIGNED="$SIGN_DIR/aligned.apk"
-          SIGNED="$SIGN_DIR/signed.apk"
-          "${BT}zipalign" -f -p 4 "$UNSIGNED" "$ALIGNED"
+          "${BT}zipalign" -f -p 4 "in/$UNSIGNED" "$ALIGNED"
           ALIAS=$(cat "$SIGN_DIR/alias.txt")
+          mkdir -p out
           "${BT}apksigner" sign \
             --ks "$SIGN_DIR/release.jks" \
             --ks-pass "file:$SIGN_DIR/store.pass" \
             --key-pass "file:$SIGN_DIR/key.pass" \
             --ks-key-alias "$ALIAS" \
-            --out "$SIGNED" \
+            --out "out/$FINAL" \
             "$ALIGNED"
-          "${BT}apksigner" verify --print-certs "$SIGNED" | tee certs.txt
+          "${BT}apksigner" verify --print-certs "out/$FINAL" | tee certs.txt
           ACTUAL=$(grep -m1 'certificate SHA-256 digest' certs.txt | awk '{print $NF}')
           EXPECTED=$(echo "$EXPECTED_APK_CERT_SHA256" | tr -d '[:space:]')
           if [ "$ACTUAL" != "$EXPECTED" ]; then
             echo "::error::APK certificate $ACTUAL does not match the release key ($EXPECTED)."
             exit 1
           fi
-          mkdir -p out
-          cp "$SIGNED" "out/VoiceRemedy-${VERSION}-Android-Fire.apk"
-          ls -la out
-      - uses: actions/upload-artifact@v4
-        with:
-          name: android-apk
-          path: out/*.apk
-          if-no-files-found: error
+          sha256sum "out/$FINAL"
 
-  publish:
-    name: Publish GitHub release
-    needs: [meta, build-windows, build-android]
-    if: needs.meta.outputs.publish == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-      - uses: actions/download-artifact@v4
-        with:
-          path: out
-          merge-multiple: true
-      - name: Create or update release
+      - name: Replace the asset on the draft
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          UNSIGNED: ${{ steps.meta.outputs.unsigned }}
+          FINAL: ${{ steps.meta.outputs.final }}
         run: |
           set -euo pipefail
-          TAG="${{ needs.meta.outputs.tag }}"
-          VERSION="${{ needs.meta.outputs.version }}"
-          cp INSTALL.md out/INSTALL.md
-          (cd out && sha256sum "VoiceRemedy-${VERSION}-Windows-Setup.exe" "VoiceRemedy-${VERSION}-Android-Fire.apk" > "SHA256SUMS-${VERSION}.txt")
-          cat "out/SHA256SUMS-${VERSION}.txt"
-          NOTES="releases/RELEASE-NOTES-${VERSION}.md"
-          FILES=("out/VoiceRemedy-${VERSION}-Windows-Setup.exe" "out/VoiceRemedy-${VERSION}-Android-Fire.apk" out/INSTALL.md "out/SHA256SUMS-${VERSION}.txt")
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${FILES[@]}" --clobber
-            gh release edit "$TAG" --title "VoiceRemedy ${VERSION}" --notes-file "$NOTES" --draft=false --latest
-          else
-            gh release create "$TAG" "${FILES[@]}" --verify-tag --title "VoiceRemedy ${VERSION}" --notes-file "$NOTES" --latest
-          fi
+          gh release upload "$TAG" "out/$FINAL" --clobber
+          gh release delete-asset "$TAG" "$UNSIGNED" --yes

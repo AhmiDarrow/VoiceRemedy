@@ -31,12 +31,13 @@ remove, so it is left behind, broken, until the packager handles it or it is del
 
 **Android release signing.** The APK must be signed with the key the shipped APKs use, or
 Android refuses the update and the only way in is an uninstall, which erases the history.
-`remedy.toml` names the keystore; give its password in `REMEDY_ANDROID_KEYSTORE_PASSWORD`.
-Before releasing, check two things the packager cannot: `[android] key_alias` matches the
-keystore, and the key password equals the store password (the packager passes only one).
-`apksigner verify --print-certs` must show the SHA-256 in
-`../.github/workflows/release.yml` (`EXPECTED_APK_CERT_SHA256`). Without the keystore,
-remove the `keystore` line locally to get a debug-signed test APK; never ship that one.
+That key lives only in the repository secrets. Releases package the APK without it (remove
+the `keystore` line from `remedy.toml` for that build), upload it to the draft release as
+`VoiceRemedy_<version>_universal-unsigned.apk`, and run the **Sign Android APK** workflow
+(`../.github/workflows/release.yml`) with the tag. It signs the APK with the release key,
+checks the certificate SHA-256 against `EXPECTED_APK_CERT_SHA256` and replaces the asset with
+`VoiceRemedy_<version>_universal.apk`. Then sign that final APK with the update key
+(`minisign -S`) before writing `latest.json`. A debug-signed APK is never shipped.
 
 The version code comes from the Cargo version (`major*10000 + minor*100 + patch`; 1.0.0 is
 10000, above the shipped 12). Android 8.0 (API 26) is now the minimum; the shipped app
