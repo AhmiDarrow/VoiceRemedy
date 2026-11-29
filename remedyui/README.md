@@ -60,7 +60,7 @@ Android launch extra of the same name) points at another feed for tests;
 **The key.** `pack/update.pub` is the update key's public half; `build.rs` builds it into
 the program. A build without that file offers no updates and About says so. The secret half
 is `../../Keys/VoiceRemedy/voiceremedy-update.key` (no password). It never goes into this
-repository, onto the hub or into tests: the tests and `pack/e2e_update.py` use throwaway
+repository, onto a build machine or into tests: the tests and `pack/e2e_update.py` use throwaway
 keys they make themselves.
 
 ## Release
