@@ -25,9 +25,8 @@ Results are in `target/remedy/dist`. Windows packages are unsigned. Without Inno
 the portable zip is made.
 
 **Windows.** Setup replaces the shipped per-user install: its program, uninstaller,
-uninstall entry and `HKCU\Software\Ahmi Darrow\VoiceRemedy`. Known gap: the shipped app's
-Start menu shortcut sits in a `VoiceRemedy` folder, which `[windows.replaces]` does not
-remove, so it is left behind, broken, until the packager handles it or it is deleted by hand.
+uninstall entry, `HKCU\Software\Ahmi Darrow\VoiceRemedy` and its Start menu shortcut (in a
+`VoiceRemedy` folder, which is removed when empty: `start_menu_folder`).
 
 **Android release signing.** The APK must be signed with the key the shipped APKs use, or
 Android refuses the update and the only way in is an uninstall, which erases the history.

@@ -5,6 +5,9 @@ on its own it only offers the newer one from a local server: nothing installs wi
 of Update. Then it updates as that press would (`--install-update`: check now, press Update),
 and checks Setup ran with no wizard and reopened the new version. It also checks that a
 download which is not signed with the key is refused. pack/update.pub is put back afterwards.
+The test copy builds into target/e2e (never target/remedy/dist, where a release is) and runs
+with its own APPDATA, LOCALAPPDATA and TEMP there, since the program keeps the real app's data
+folder name; the real install, data and legacy data are compared before and after.
 
   python pack/e2e_update.py        (from remedyui/; needs CARGO_REMEDY and minisign)
 """
@@ -14,18 +17,29 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORK = ROOT / "target" / "e2e"
 NAME = "VoiceRemedy Test"
 INSTALL = pathlib.Path(os.environ["LOCALAPPDATA"]) / "Programs" / NAME
-REAL = pathlib.Path(os.environ["LOCALAPPDATA"]) / "Programs" / "VoiceRemedy"
+LOCAL, ROAMING = pathlib.Path(os.environ["LOCALAPPDATA"]), pathlib.Path(os.environ["APPDATA"])
+# The installed app (new and shipped builds), its data, and the shipped app's data it imports.
+REAL = [LOCAL / "Programs" / "VoiceRemedy", LOCAL / "VoiceRemedy", ROAMING / "VoiceRemedy",
+        LOCAL / "com.ahmidarrow.voiceremedy"]
+HOME = WORK / "home"
 PORT = 18766
 SILENT = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/CURRENTUSER"]
 PACKAGER = os.environ["CARGO_REMEDY"]
 PROGRAM = "voice-remedy.exe"
 
 
-def snapshot(folder):
-    if not folder.exists():
-        return {}
-    return {str(f.relative_to(folder)): (f.stat().st_size, f.stat().st_mtime_ns)
-            for f in folder.rglob("*") if f.is_file()}
+def snapshot(folders):
+    return {str(f): (f.stat().st_size, f.stat().st_mtime_ns, hashlib.sha256(f.read_bytes()).hexdigest())
+            for folder in folders if folder.exists() for f in folder.rglob("*") if f.is_file()}
+
+
+def sandbox(**more):
+    """The environment for everything the test copy runs: its own data, cache and temp folders."""
+    env = dict(os.environ, APPDATA=str(HOME / "Roaming"), LOCALAPPDATA=str(HOME / "Local"),
+               TEMP=str(HOME / "Temp"), TMP=str(HOME / "Temp"), **more)
+    for k in ("APPDATA", "LOCALAPPDATA", "TEMP"):
+        pathlib.Path(env[k]).mkdir(parents=True, exist_ok=True)
+    return env
 
 
 def throwaway_key():
@@ -50,7 +64,7 @@ def build(version, secret, public):
         config = config.replace('id = "com.ahmidarrow.voiceremedy"', 'id = "com.ahmidarrow.voiceremedy.e2etest"').replace('uninstall_key = "VoiceRemedy"', f'uninstall_key = "{NAME}-none"')
         files[2].write_text(config, encoding="utf-8")
         shutil.copy(public, files[3])
-        env = dict(os.environ, REMEDY_UPDATE_KEY=str(secret))
+        env = dict(os.environ, REMEDY_UPDATE_KEY=str(secret), CARGO_TARGET_DIR=str(WORK / "target"))
         env.pop("REMEDY_UPDATE_KEY_PASSWORD", None)
         subprocess.run([PACKAGER, "remedy", "package"], cwd=ROOT, check=True, env=env)
     finally:
@@ -60,7 +74,7 @@ def build(version, secret, public):
     out.mkdir(parents=True, exist_ok=True)
     for suffix in ("setup.exe", "setup.exe.sig"):
         name = f"{NAME.replace(' ', '')}_{version}_x64-{suffix}"
-        found = next((ROOT / "target" / "remedy" / "dist").glob(f"*_{version}_x64-{suffix}"))
+        found = next((WORK / "target" / "remedy" / "dist").glob(f"*_{version}_x64-{suffix}"))
         shutil.copy(found, out / name)
     return out / f"{NAME.replace(' ', '')}_{version}_x64-setup.exe"
 
@@ -101,7 +115,7 @@ def feed(setup):
 
 
 def start(folder, *args):
-    env = dict(os.environ, VOICEREMEDY_UPDATE_FEED=f"http://127.0.0.1:{PORT}/latest.json")
+    env = sandbox(VOICEREMEDY_UPDATE_FEED=f"http://127.0.0.1:{PORT}/latest.json")
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(folder))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -112,14 +126,18 @@ def start(folder, *args):
 def main():
     assert not INSTALL.exists(), f"{INSTALL} already exists: remove the old test copy first"
     real_before = snapshot(REAL)
-    shutil.rmtree(WORK, ignore_errors=True)
-    WORK.mkdir(parents=True)
+    # Keeps target/e2e/target: a second run then builds faster.
+    for old in WORK.glob("*"):
+        if old.name != "target":
+            shutil.rmtree(old) if old.is_dir() else old.unlink()
+    WORK.mkdir(parents=True, exist_ok=True)
     secret, public = throwaway_key()
     old = build("1.0.0", secret, public)
     new = build("1.0.1", secret, public)
     server = None
     try:
-        subprocess.run([str(old), *SILENT], check=True, timeout=180)
+        # Setup opens the app when it is done: in the sandbox too.
+        subprocess.run([str(old), *SILENT], check=True, timeout=180, env=sandbox())
         wait("the first install", lambda: (INSTALL / PROGRAM).exists())
         time.sleep(3)
         stop_test_copy()
