@@ -1,6 +1,6 @@
 # VoiceRemedy on RemedyUI
 
-Expects the RemedyUI checkout at `../../Projects/RemedyUI` (relative to this folder).
+Cargo fetches the pinned RemedyUI revision. Use the cargo-remedy packager from RemedyUI v1.3.1 for release builds.
 
 ## Build and test
 
