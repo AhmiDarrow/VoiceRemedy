@@ -663,7 +663,11 @@ impl Page {
             let x = x.clone();
             icon_button(ui, Some(Icon::Headphones), false, tr.t("app.hearMelody"), "vr_secondary", move || x.preview_melody())
         };
+        // Wraps when a wide face or a long language leaves no room for the pair side by side.
         let comfort = w::row(ui)
+            .layout(|l| l.wrap = true)
+            .justify(Justify::Center)
+            .fill_width()
             .child(step("app.lower", -1))
             .child(step("app.higher", 1))
             .semantics(Semantics::new(Role::Group).label(tr.t("app.comfort")));
@@ -953,6 +957,12 @@ impl Page {
 
         let language = linked(&body, move || s.locale.get(), move |i| s.locale.set(i));
         let names = LOCALES.iter().map(|l| l.1.to_owned()).collect();
+        let font = linked(
+            &body,
+            move || s.font.with(|f| look::FONTS.iter().position(|c| c.0 == f).unwrap_or(0)),
+            move |i| s.font.set(look::FONTS[i].0.to_owned()),
+        );
+        let faces = look::FONTS.iter().map(|f| f.2.to_owned()).collect();
 
         // The notes the current melody can start on.
         let base = {
@@ -1029,6 +1039,7 @@ impl Page {
 
         let body = body
             .child(w::field(ui, tr.t("app.language"), locked(w::select(ui, tr.t("app.language"), names, language))))
+            .child(w::field(ui, tr.t("app.font"), locked(w::select(ui, tr.t("app.font"), faces, font))))
             .child(
                 w::wrap(ui)
                     .gap(20.0)

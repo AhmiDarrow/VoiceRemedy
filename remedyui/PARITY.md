@@ -8,8 +8,9 @@ from reading the TSX and CSS line by line and checked against the port (`src/vie
 Status: **match** (same before this pass), **fixed** (differed, changed in this pass),
 **differs** (still different; the reason is given).
 
-Counts (127 parity rows): match 51, fixed 70, differs 6 (F4, F7, F13, U2, U10, D1; each
-partly fixed where it could be). Plus 7 rows for the updater, which the shipped app did not have.
+Counts (127 parity rows): match 51, fixed 69, differs 7 (F4, F7, F10, F13, U2, U10, D1; each
+partly fixed where it could be). Plus 8 rows for the updater and the font setting, which the
+shipped app did not have.
 A row reading "match; fixed (…)" kept its behaviour and had its look fixed: it counts as fixed.
 
 Pictures: `tools/capture-old.mjs` drives the shipped web build in headless Edge;
@@ -30,7 +31,7 @@ Pictures: `tools/capture-old.mjs` drives the shipped web build in headless Edge;
 | F7 | Header at < 600px | padding 18/22, brand 18px | fixed (padding); brand stays 20px: differs (2px, not worth a second variant) |
 | F8 | Main column | `max-width:760`, padding 45/25/20; 28/18/15 below 600px | fixed |
 | F9 | Footer `app.footer` | italic Georgia 14, centered, muted | fixed |
-| F10 | Font families | Arial body; Georgia headings, caption, lyrics, footer, about name and sign-off; CJK fallbacks | fixed (theme families Arial / Georgia, serif, the Remedy faces behind them; Android has neither and draws the Remedy faces) |
+| F10 | Font families | Arial body; Georgia headings, caption, lyrics, footer, about name and sign-off; CJK fallbacks | differs on purpose: the port uses the Remedy faces (Remedy Sans UI by default, for text, headings and the caption alike; see X8). Sizes, weights, colours and layout are the shipped ones |
 | F11 | Focus ring | 3px `#a48bb9`, offset 4 on buttons, summaries, selects, check boxes, song-import inputs | fixed |
 | F12 | Disabled controls | opacity .45 | match (engine sheet) |
 | F13 | Window title | `doc.title` per language | differs: the window keeps "VoiceRemedy · Your singing studio" (the shipped desktop window title was the same; only the browser tab changed) |
@@ -204,7 +205,7 @@ Pictures: `tools/capture-old.mjs` drives the shipped web build in headless Edge;
 | L7 | CJK letter spacing 0 on the kicker, h1 and brand | yes | fixed |
 | L8 | Every language fits at 360 and 390 px | wraps | match (tested) |
 
-## Updates (new in the port; not in the shipped app)
+## Updates and the font setting (new in the port; not in the shipped app)
 
 | # | Behaviour | Status |
 |---|---|---|
@@ -215,11 +216,13 @@ Pictures: `tools/capture-old.mjs` drives the shipped web build in headless Edge;
 | X5 | Windows: silent Setup that reopens the app; Android: the system installer, with the "allow installs" hint | new (not run here, see Unverified) |
 | X6 | Banner, About line and "Check for updates" in all 11 languages | new (tested) |
 | X7 | A build without the key offers nothing and says "Updates are not available in this build." | new (by construction; the key is present now) |
+| X8 | "Font" beside the language in "Adjust my session": Remedy Sans UI (default), Remedy Sans, Ahmi Print, Ahmi Pixel, all bundled by the engine. Applies at once to the whole app, is saved, survives a change of language, is disabled during a session like the others. Letters a face lacks come from Remedy Sans UI (Cyrillic is in all four), then the engine's Noto faces for CJK, Arabic, Devanagari and Bengali; fixed-width text is Ahmi Print. Label in all 11 languages | new (tested: `the_font_setting`, every face at both sizes in en, de, ja, ru) |
 
 ## Remaining differences
 
 - F4 the skip link, F13 the window title, U2 a system file dialog instead of a browser file
   input, U10 steppers instead of number inputs: platform differences, kept on purpose.
+- F10 the fonts: the Remedy faces instead of Arial and Georgia, chosen with the Font setting (X8).
 - F7 the brand stays 20px on phones (the shipped app drops it to 18px).
 - D1 the Settings icon beside "Adjust my session" (engine gap below).
 - The voice bars move in 90 ms steps; the shipped CSS eased each change over 100 ms.

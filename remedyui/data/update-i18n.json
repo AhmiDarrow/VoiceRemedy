@@ -12,7 +12,8 @@
     "update.failed": "The update could not finish ({detail}). The download page is opening so you can install it yourself.",
     "update.unavailable": "Updates are not available in this build.",
     "update.progress": "Update progress",
-    "update.allowInstalls": "Allow installs from VoiceRemedy, then press Install."
+    "update.allowInstalls": "Allow installs from VoiceRemedy, then press Install.",
+    "app.font": "Font"
   },
   "es": {
     "update.check": "Buscar actualizaciones",
@@ -27,7 +28,8 @@
     "update.failed": "La actualización no pudo completarse ({detail}). Se está abriendo la página de descarga para que puedas instalarla tú.",
     "update.unavailable": "Las actualizaciones no están disponibles en esta versión.",
     "update.progress": "Progreso de la actualización",
-    "update.allowInstalls": "Permite las instalaciones desde VoiceRemedy y pulsa Instalar."
+    "update.allowInstalls": "Permite las instalaciones desde VoiceRemedy y pulsa Instalar.",
+    "app.font": "Tipo de letra"
   },
   "fr": {
     "update.check": "Rechercher des mises à jour",
@@ -42,7 +44,8 @@
     "update.failed": "La mise à jour n’a pas pu aboutir ({detail}). La page de téléchargement s’ouvre pour que tu puisses l’installer toi-même.",
     "update.unavailable": "Les mises à jour ne sont pas disponibles dans cette version.",
     "update.progress": "Progression de la mise à jour",
-    "update.allowInstalls": "Autorise les installations depuis VoiceRemedy, puis appuie sur Installer."
+    "update.allowInstalls": "Autorise les installations depuis VoiceRemedy, puis appuie sur Installer.",
+    "app.font": "Police"
   },
   "de": {
     "update.check": "Nach Updates suchen",
@@ -57,7 +60,8 @@
     "update.failed": "Das Update konnte nicht abgeschlossen werden ({detail}). Die Downloadseite öffnet sich, damit du es selbst installieren kannst.",
     "update.unavailable": "Updates sind in dieser Version nicht verfügbar.",
     "update.progress": "Update-Fortschritt",
-    "update.allowInstalls": "Erlaube Installationen von VoiceRemedy und tippe dann auf Installieren."
+    "update.allowInstalls": "Erlaube Installationen von VoiceRemedy und tippe dann auf Installieren.",
+    "app.font": "Schriftart"
   },
   "pt-BR": {
     "update.check": "Procurar atualizações",
@@ -72,7 +76,8 @@
     "update.failed": "Não foi possível concluir a atualização ({detail}). A página de download está abrindo para você instalar por conta própria.",
     "update.unavailable": "As atualizações não estão disponíveis nesta versão.",
     "update.progress": "Progresso da atualização",
-    "update.allowInstalls": "Permita instalações do VoiceRemedy e toque em Instalar."
+    "update.allowInstalls": "Permita instalações do VoiceRemedy e toque em Instalar.",
+    "app.font": "Fonte"
   },
   "it": {
     "update.check": "Cerca aggiornamenti",
@@ -87,7 +92,8 @@
     "update.failed": "Non è stato possibile completare l’aggiornamento ({detail}). Si sta aprendo la pagina di download per installarlo da te.",
     "update.unavailable": "Gli aggiornamenti non sono disponibili in questa versione.",
     "update.progress": "Avanzamento dell’aggiornamento",
-    "update.allowInstalls": "Consenti le installazioni da VoiceRemedy, poi tocca Installa."
+    "update.allowInstalls": "Consenti le installazioni da VoiceRemedy, poi tocca Installa.",
+    "app.font": "Carattere"
   },
   "ru": {
     "update.check": "Проверить обновления",
@@ -102,7 +108,8 @@
     "update.failed": "Не удалось завершить обновление ({detail}). Открывается страница загрузки, чтобы вы могли установить его сами.",
     "update.unavailable": "В этой сборке обновления недоступны.",
     "update.progress": "Ход обновления",
-    "update.allowInstalls": "Разрешите установку из VoiceRemedy, затем нажмите «Установить»."
+    "update.allowInstalls": "Разрешите установку из VoiceRemedy, затем нажмите «Установить».",
+    "app.font": "Шрифт"
   },
   "pl": {
     "update.check": "Sprawdź aktualizacje",
@@ -117,7 +124,8 @@
     "update.failed": "Nie udało się dokończyć aktualizacji ({detail}). Otwiera się strona pobierania, aby można było zainstalować ją samodzielnie.",
     "update.unavailable": "Aktualizacje nie są dostępne w tej wersji.",
     "update.progress": "Postęp aktualizacji",
-    "update.allowInstalls": "Zezwól na instalacje z VoiceRemedy, a potem naciśnij Zainstaluj."
+    "update.allowInstalls": "Zezwól na instalacje z VoiceRemedy, a potem naciśnij Zainstaluj.",
+    "app.font": "Czcionka"
   },
   "ja": {
     "update.check": "アップデートを確認",
@@ -132,7 +140,8 @@
     "update.failed": "アップデートを完了できませんでした（{detail}）。手動でインストールできるよう、ダウンロードページを開きます。",
     "update.unavailable": "このビルドではアップデートを利用できません。",
     "update.progress": "アップデートの進行状況",
-    "update.allowInstalls": "VoiceRemedy からのインストールを許可してから、「インストール」を押してください。"
+    "update.allowInstalls": "VoiceRemedy からのインストールを許可してから、「インストール」を押してください。",
+    "app.font": "フォント"
   },
   "ko": {
     "update.check": "업데이트 확인",
@@ -147,7 +156,8 @@
     "update.failed": "업데이트를 마치지 못했어요({detail}). 직접 설치할 수 있도록 다운로드 페이지를 열어요.",
     "update.unavailable": "이 빌드에서는 업데이트를 쓸 수 없어요.",
     "update.progress": "업데이트 진행률",
-    "update.allowInstalls": "VoiceRemedy의 앱 설치를 허용한 다음 설치를 누르세요."
+    "update.allowInstalls": "VoiceRemedy의 앱 설치를 허용한 다음 설치를 누르세요.",
+    "app.font": "글꼴"
   },
   "zh-CN": {
     "update.check": "检查更新",
@@ -162,6 +172,7 @@
     "update.failed": "更新未能完成（{detail}）。正在打开下载页面，你可以自行安装。",
     "update.unavailable": "此版本不提供更新。",
     "update.progress": "更新进度",
-    "update.allowInstalls": "请允许 VoiceRemedy 安装应用，然后点按“安装”。"
+    "update.allowInstalls": "请允许 VoiceRemedy 安装应用，然后点按“安装”。",
+    "app.font": "字体"
   }
 }
