@@ -26,7 +26,7 @@ use store::Store;
 pub fn config() -> AppConfig {
     AppConfig::new("VoiceRemedy")
         .app_id("com.ahmidarrow.voiceremedy")
-        .theme(look::theme(), look::sheet)
+        .theme(look::theme(""), look::sheet)
         .single_instance()
 }
 
@@ -63,6 +63,8 @@ pub fn open(app: &App, host: Option<Host>, ready: impl FnOnce(Rc<Session>) + 'st
         root.clone().bind(move || me.save_preferences());
         let (handle, s) = (app_handle.clone(), x.s);
         Effect::new(move || handle.set_locale(Some(i18n::LOCALES[s.locale.get()].0.to_owned())));
+        let handle = app_handle.clone();
+        Effect::new(move || s.font.with(|f| handle.set_theme(look::theme(f))));
         ready(x);
     });
 }

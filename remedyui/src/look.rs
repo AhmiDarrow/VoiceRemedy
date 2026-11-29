@@ -1,4 +1,4 @@
-//! The shipped app's look: a warm light page, a lavender accent, serif headings, rounded cards
+//! The shipped app's look: a warm light page, a lavender accent, larger headings, rounded cards
 //! and pill buttons. The colors are theme tokens (`vr-…` custom colors), so a theme file can
 //! change them; the rules below only read tokens.
 
@@ -42,8 +42,20 @@ fn hex(s: &str) -> Color {
     Color::from_hex(s).unwrap_or(Color::BLACK)
 }
 
-/// The theme: the Light palette with the shipped app's colors, radii and serif headings.
-pub fn theme() -> Theme {
+/// The typefaces the coach can be drawn in, all Remedy's own and bundled by the engine: the
+/// setting's id, the family, and the name shown. The first is the default.
+pub const FONTS: [(&str, &str, &str); 4] = [
+    ("", "Remedy Sans UI", "Remedy Sans UI"),
+    ("remedy-sans", "Remedy Sans", "Remedy Sans"),
+    ("ahmi-print", "AhmiPrint", "Ahmi Print"),
+    ("ahmi-pixel", "Ahmi Pixel", "Ahmi Pixel"),
+];
+
+/// The theme in the typeface with the id `font` (an unknown id is the default): the Light
+/// palette with the shipped app's colors and radii. Headings and the caption use the same face
+/// as the text; letters a face lacks come from Remedy Sans UI, then the engine's script faces
+/// (CJK and the like); fixed-width text is AhmiPrint.
+pub fn theme(font: &str) -> Theme {
     let mut t = ThemeChoice::Palette("light".into()).resolve(None, false);
     t.name = "VoiceRemedy".into();
     let c = &mut t.colors;
@@ -59,10 +71,11 @@ pub fn theme() -> Theme {
     for (name, value) in COLORS {
         c.custom.insert(name.into(), hex(value));
     }
-    // coach.css: Arial for text, Georgia for headings; the Remedy faces stay behind them for
-    // what a system lacks (Android has neither).
-    t.font_families.insert(0, "Arial".into());
-    t.heading_families = vec!["Georgia".into(), "serif".into()];
+    let family = FONTS.iter().find(|f| f.0 == font).map_or(FONTS[0].1, |f| f.1);
+    t.font_families = vec![family.to_owned(), FONTS[0].1.to_owned()];
+    t.font_families.dedup();
+    t.heading_families.clear();
+    t.mono_families = vec!["AhmiPrint".to_owned(), FONTS[0].1.to_owned()];
     t.radii.small = 8.0;
     t.radii.medium = 13.0;
     t.radii.large = 28.0;
@@ -83,7 +96,7 @@ pub fn sheet(t: &Theme) -> StyleSheet {
     let c = &t.colors;
     let d = t.derive();
     let muted = d.muted;
-    let serif = |size: f32| StylePatch::new().heading(true).weight(400.0).text_size(size);
+    let display = |size: f32| StylePatch::new().heading(true).weight(400.0).text_size(size);
     let text = |size: f32| StylePatch::new().text_size(size).weight(400.0);
     let center = |p: StylePatch| p.text_align(TextAlign::Center);
     let mut rule = |w: &'static str, v: &'static str, st: States, p: StylePatch| s.rule(w, Some(v), st, p);
@@ -106,8 +119,8 @@ pub fn sheet(t: &Theme) -> StyleSheet {
 
     // Intro.
     rule("label", "vr_kicker", none, center(text(10.0).foreground(muted).letter_spacing(LetterSpacing::Px(2.1))));
-    rule("heading", "vr_title", none, center(serif(44.0).foreground(tok(t, "vr-title")).letter_spacing(LetterSpacing::Px(-1.3))));
-    rule("heading", "vr_title_narrow", none, center(serif(34.0).foreground(tok(t, "vr-title")).letter_spacing(LetterSpacing::Px(-1.3))));
+    rule("heading", "vr_title", none, center(display(44.0).foreground(tok(t, "vr-title")).letter_spacing(LetterSpacing::Px(-1.3))));
+    rule("heading", "vr_title_narrow", none, center(display(34.0).foreground(tok(t, "vr-title")).letter_spacing(LetterSpacing::Px(-1.3))));
     rule("label", "vr_intro", none, center(text(13.0).foreground(muted).line_height(LineHeight::Relative(1.7))));
     rule("label", "vr_intro_narrow", none, center(text(12.0).foreground(muted).line_height(LineHeight::Relative(1.7))));
 
@@ -128,8 +141,8 @@ pub fn sheet(t: &Theme) -> StyleSheet {
         none,
         text(11.0).foreground(muted).padding(Insets { start: 12.0, ..Insets::ZERO }).border_side(BorderEdge::Start, line(1.0, hex("#dcd5df"))),
     );
-    rule("label", "vr_caption", none, center(serif(23.0).foreground(tok(t, "vr-caption")).line_height(LineHeight::Relative(1.55))));
-    rule("label", "vr_caption_narrow", none, center(serif(21.0).foreground(tok(t, "vr-caption")).line_height(LineHeight::Relative(1.55))));
+    rule("label", "vr_caption", none, center(display(23.0).foreground(tok(t, "vr-caption")).line_height(LineHeight::Relative(1.55))));
+    rule("label", "vr_caption_narrow", none, center(display(21.0).foreground(tok(t, "vr-caption")).line_height(LineHeight::Relative(1.55))));
     rule("label", "vr_state", none, center(text(12.0).foreground(muted)));
     rule("label", "vr_topic", none, text(11.0).foreground(muted));
     rule("label", "vr_topic_small", none, text(10.0).foreground(muted));
@@ -146,12 +159,12 @@ pub fn sheet(t: &Theme) -> StyleSheet {
         text(12.0).foreground(c.danger).background(tok(t, "vr-error-bg")).radius(10.0).padding(Insets::all(15.0)).line_height(LineHeight::Relative(1.6)),
     );
     rule("column", "vr_listening", none, StylePatch::new().background(tok(t, "vr-listen-bg")).radius(15.0).padding(Insets::all(18.0)));
-    rule("heading", "vr_strong", none, center(serif(26.0).foreground(c.text)));
+    rule("heading", "vr_strong", none, center(display(26.0).foreground(c.text)));
     rule("label", "vr_hint", none, center(text(12.0).foreground(muted).line_height(LineHeight::Relative(1.6))));
     rule("label", "vr_time", none, center(text(12.0).foreground(muted)));
     rule("row", "vr_heard", none, StylePatch::new().background(tok(t, "vr-heard-bg")).radius(14.0).padding(Insets::all(18.0)).foreground(tok(t, "vr-heard")));
     rule("label", "vr_heard", none, text(12.0).foreground(tok(t, "vr-heard")).line_height(LineHeight::Relative(1.8)));
-    rule("label", "vr_word", none, serif(17.0).foreground(muted).background(tok(t, "vr-chip-bg")).radius(7.0).padding(Insets::symmetric(6.0, 9.0)));
+    rule("label", "vr_word", none, display(17.0).foreground(muted).background(tok(t, "vr-chip-bg")).radius(7.0).padding(Insets::symmetric(6.0, 9.0)));
     rule("label", "vr_word", States::SELECTED, StylePatch::new().background(c.accent).foreground(c.on_accent));
     rule("label", "vr_privacy", none, center(text(12.0).foreground(muted).line_height(LineHeight::Relative(1.7))));
     rule("column", "vr_tools", none, StylePatch::new().padding(Insets { top: 10.0, ..Insets::ZERO }).border_side(BorderEdge::Top, line(1.0, hex("#e5dfe8"))));
@@ -200,10 +213,10 @@ pub fn sheet(t: &Theme) -> StyleSheet {
     // Disclosures and settings.
     rule("disclosure", "vr_options", none, StylePatch::new().padding(Insets { top: 18.0, ..Insets::ZERO }).border_side(BorderEdge::Top, line(1.0, tok(t, "vr-rule"))));
     rule("label", "vr_note", none, text(12.0).foreground(muted).line_height(LineHeight::Relative(1.7)));
-    rule("label", "vr_about_name", none, center(serif(22.0).foreground(tok(t, "vr-title"))));
+    rule("label", "vr_about_name", none, center(display(22.0).foreground(tok(t, "vr-title"))));
     rule("label", "vr_about", none, center(text(13.0).foreground(muted).line_height(LineHeight::Relative(1.6))));
-    rule("label", "vr_sign", none, center(serif(16.0).foreground(tok(t, "vr-caption"))));
-    rule("label", "vr_footer", none, center(serif(14.0).foreground(muted)));
+    rule("label", "vr_sign", none, center(display(16.0).foreground(tok(t, "vr-caption"))));
+    rule("label", "vr_footer", none, center(display(14.0).foreground(muted)));
 
     // Songbook and importer cards.
     let panel = StylePatch::new()
@@ -215,9 +228,9 @@ pub fn sheet(t: &Theme) -> StyleSheet {
         .padding(Insets::all(25.0));
     rule("card", "vr_panel", none, panel.clone());
     rule("card", "vr_panel_narrow", none, panel.padding(Insets::all(20.0)));
-    rule("heading", "vr_panel_title", none, serif(28.0).foreground(tok(t, "vr-title")));
-    rule("heading", "vr_panel_title_narrow", none, serif(24.0).foreground(tok(t, "vr-title")));
-    rule("heading", "vr_song", none, serif(19.0).foreground(tok(t, "vr-title")));
+    rule("heading", "vr_panel_title", none, display(28.0).foreground(tok(t, "vr-title")));
+    rule("heading", "vr_panel_title_narrow", none, display(24.0).foreground(tok(t, "vr-title")));
+    rule("heading", "vr_song", none, display(19.0).foreground(tok(t, "vr-title")));
     rule("label", "vr_body", none, text(13.0).line_height(LineHeight::Relative(1.7)));
     rule("label", "vr_hint_small", none, text(12.0).foreground(muted));
     rule("column", "vr_entry", none, StylePatch::new().padding(Insets { top: 6.0, ..Insets::ZERO }).border_side(BorderEdge::Top, line(1.0, hex("#e5dfe8"))));
@@ -237,8 +250,8 @@ pub fn sheet(t: &Theme) -> StyleSheet {
     rule("label", "vr_eyebrow", none, text(9.0).weight(600.0).foreground(hex("#76608a")).letter_spacing(LetterSpacing::Px(1.6)));
     rule("label", "vr_finder_text", none, text(12.0).foreground(hex("#665274")).line_height(LineHeight::Relative(1.65)));
     rule("column", "vr_answer", none, StylePatch::new().padding(Insets { top: 18.0, ..Insets::ZERO }).border_side(BorderEdge::Top, line(1.0, hex("#567044"))));
-    rule("heading", "vr_finder_strong", none, serif(38.0).foreground(tok(t, "vr-finder")));
-    rule("heading", "vr_finder_answer", none, serif(23.0).foreground(hex("#665274")));
+    rule("heading", "vr_finder_strong", none, display(38.0).foreground(tok(t, "vr-finder")));
+    rule("heading", "vr_finder_answer", none, display(23.0).foreground(hex("#665274")));
     let finder_button = text(16.0).radius(8.0).padding(Insets::symmetric(13.0, 18.0)).foreground(tok(t, "vr-finder"));
     rule("button", "vr_finder_primary", none, finder_button.clone().background(tok(t, "vr-finder-primary")).border(tok(t, "vr-finder-primary")));
     rule("button", "vr_finder_secondary", none, finder_button.background(Color::TRANSPARENT).border(hex("#53654e")).border_width(1.0));
@@ -267,4 +280,21 @@ pub fn sheet(t: &Theme) -> StyleSheet {
 /// Colors a painter needs.
 pub fn color(t: &Theme, name: &str) -> Color {
     tok(t, name)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_font_is_its_family_first_and_the_default_is_remedy_sans_ui() {
+        let bundled: Vec<&str> = remedy_ui_fonts::all().iter().map(|f| f.family).collect();
+        for (id, family, _) in super::FONTS {
+            assert!(bundled.contains(&family), "{family} is in the program");
+            let t = super::theme(id);
+            assert_eq!(t.families(false, false).first().map(String::as_str), Some(family));
+            assert_eq!(t.families(false, true), t.families(false, false), "headings use the text face");
+            assert_eq!(t.font_families.last().map(String::as_str), Some("Remedy Sans UI"));
+        }
+        assert_eq!(super::theme("gone").font_families, ["Remedy Sans UI"]);
+        assert_eq!(super::theme("").mono_families.first().map(String::as_str), Some("AhmiPrint"));
+    }
 }

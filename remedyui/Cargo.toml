@@ -21,6 +21,8 @@ path = "src/main.rs"
 
 [dependencies]
 remedy-ui = { path = "../../Projects/RemedyUI/crates/remedy-ui", features = ["playback", "update"] }
+# The faces the Font setting offers besides Remedy Sans UI, which the engine always carries.
+remedy-ui-fonts = { path = "../../Projects/RemedyUI/crates/remedy-ui-fonts", features = ["remedy-sans", "ahmi-print", "ahmi-pixel"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 leveldb-core = "0.1"

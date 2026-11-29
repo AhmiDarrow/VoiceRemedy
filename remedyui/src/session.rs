@@ -137,6 +137,8 @@ pub struct State {
     pub finder_error: Signal<String>,
     /// Updates install without asking.
     pub auto_update: Signal<bool>,
+    /// The typeface's id in `look::FONTS`.
+    pub font: Signal<String>,
     /// A song is being opened or analysed, or one is loaded in the open importer.
     pub importing: Signal<bool>,
 }
@@ -191,6 +193,7 @@ impl Session {
             finder_note: sig(None),
             finder_error: sig(String::new()),
             auto_update: sig(prefs.auto_update),
+            font: sig(prefs.font.clone()),
             importing: sig(false),
         };
         let updates = crate::update::Updates::new();
@@ -869,6 +872,7 @@ impl Session {
             lesson_id: Some(self.s.lesson.with(|l| l.id.clone())),
             locale: Some(crate::i18n::LOCALES[self.s.locale.get()].0.to_owned()),
             auto_update: self.s.auto_update.get(),
+            font: self.s.font.get(),
         };
         if self.store.save_preferences(&prefs).is_err() {
             self.s.error.set("Your session is ready, but its settings could not be saved on this device.".into());

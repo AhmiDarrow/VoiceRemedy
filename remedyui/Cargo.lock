@@ -4752,6 +4752,7 @@ dependencies = [
  "leveldb-core",
  "minisign",
  "remedy-ui",
+ "remedy-ui-fonts",
  "serde",
  "serde_json",
 ]

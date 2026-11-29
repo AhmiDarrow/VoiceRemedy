@@ -21,7 +21,7 @@ use voice_remedy::pitch::{detect_pitch, frequency, note_name};
 use voice_remedy::session::{Finder, Panel, Session, Stage};
 use voice_remedy::song::{estimate_melody, imported_lesson, valid_saved};
 use voice_remedy::store::{Preferences, Store};
-use voice_remedy::{audio, config};
+use voice_remedy::{audio, config, look};
 
 fn sine(hz: f64, rate: u32, seconds: f64) -> Vec<f32> {
     (0..(seconds * f64::from(rate)) as usize)
@@ -253,6 +253,48 @@ fn clean(test: &TestApp, what: &str) {
     assert!(problems.is_empty(), "{what}: {problems:#?}");
 }
 
+/// The font setting: Remedy Sans UI by default, every Remedy face offered and bundled, the
+/// choice applied at once to text and headings, saved, kept through a change of language, and
+/// every face fitting at both sizes in English, German, Japanese and Russian.
+#[test]
+fn the_font_setting() {
+    let (mut test, x) = start();
+    let ui = test.ui().unwrap();
+    let theme = ui.theme();
+    assert_eq!(theme.families(false, false), ["Remedy Sans UI"]);
+    assert_eq!(theme.families(false, true), ["Remedy Sans UI"], "headings and the caption too");
+    let bundled = ui.font_families();
+    for (_, family, _) in look::FONTS {
+        assert!(bundled.iter().any(|f| f == family), "{family} is not bundled: {bundled:?}");
+    }
+    press(&mut test, "Adjust my session");
+    let font = |test: &TestApp| test.node(Role::ComboBox, &Tr(x.s.locale).t("app.font")).and_then(|n| n.value);
+    assert_eq!(font(&test).as_deref(), Some("Remedy Sans UI"));
+
+    for (id, family, name) in look::FONTS {
+        x.s.font.set(id.to_owned());
+        test.frames(2);
+        assert_eq!(test.ui().unwrap().theme().families(false, true).first().map(String::as_str), Some(family));
+        assert_eq!(x.store.preferences().font, id, "saved for the next start");
+        for code in ["en", "de", "ja", "ru"] {
+            x.s.locale.set(voice_remedy::i18n::index_of(code).unwrap());
+            test.frames(3);
+            assert_eq!(font(&test).as_deref(), Some(name), "{code}: the choice survives the language");
+            let tag = name.replace(' ', "").to_lowercase();
+            pair(&mut test, &format!("font-{tag}-{code}"), None);
+            let comfort = Tr(x.s.locale).t("app.comfort");
+            pair(&mut test, &format!("font-{tag}-{code}-tools"), Some((Role::Group, comfort.as_str())));
+            let label = Tr(x.s.locale).t("app.font");
+            pair(&mut test, &format!("font-{tag}-{code}-settings"), Some((Role::ComboBox, label.as_str())));
+        }
+        x.s.locale.set(0);
+        test.frames(2);
+    }
+    x.s.font.set("from-a-newer-version".into());
+    test.frames(2);
+    assert_eq!(test.ui().unwrap().theme().families(false, false), ["Remedy Sans UI"]);
+}
+
 #[test]
 fn a_session_teaches_listens_and_pauses() {
     let (mut test, x) = start();
@@ -330,7 +372,8 @@ fn pair(test: &mut TestApp, state: &str, at: Option<(Role, &str)>) {
     for (width, height) in SIZES {
         resize(test, width, height);
         // To the end first, so a target above comes to the top as `scrollIntoView` puts it.
-        if let Some(end) = test.find(Role::Label, "One voice. One small step. No pressure.") {
+        let footer = |i| Tr(remedy_ui::reactive::Signal::new(i)).t("app.footer");
+        if let Some(end) = (0..LOCALES.len()).find_map(|i| test.find(Role::Label, &footer(i))) {
             end.scroll_into_view();
             test.frames(2);
         }
@@ -630,9 +673,10 @@ fn enable_rules_and_the_keyboard() {
     assert_eq!(x.s.stage.get(), Stage::Teaching);
     assert!(disabled(&test, Role::Button, "Turn voice on"));
     assert!(disabled(&test, Role::ComboBox, "Language") && disabled(&test, Role::Check, "Shorter singing turns"));
+    assert!(disabled(&test, Role::ComboBox, "Font"));
     assert!(gone(&test, "Hear the melody") && gone(&test, "Teach me a song"));
     press(&mut test, "Pause session");
-    assert!(!disabled(&test, Role::ComboBox, "Language"));
+    assert!(!disabled(&test, Role::ComboBox, "Language") && !disabled(&test, Role::ComboBox, "Font"));
 
     // The caption is announced while the voice is off, and not while it would speak.
     let live = |test: &TestApp| {

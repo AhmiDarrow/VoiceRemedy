@@ -48,6 +48,7 @@ fn a_first_launch_brings_over_checked_data_and_leaves_the_old_alone() {
             locale: Some("de".into()),
             // The shipped app had no updater: carried-over settings keep the default.
             auto_update: true,
+            font: String::new(),
         }
     );
     // Stored as Latin-1; the out-of-bounds row is left out.

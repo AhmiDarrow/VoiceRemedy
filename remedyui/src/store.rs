@@ -24,6 +24,8 @@ pub struct Preferences {
     pub locale: Option<String>,
     /// Updates install on their own (the person can turn it off).
     pub auto_update: bool,
+    /// The typeface's id in `look::FONTS` (empty: the default).
+    pub font: String,
 }
 
 impl Default for Preferences {
@@ -37,6 +39,7 @@ impl Default for Preferences {
             lesson_id: None,
             locale: None,
             auto_update: true,
+            font: String::new(),
         }
     }
 }
