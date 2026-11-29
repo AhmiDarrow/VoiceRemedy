@@ -25,7 +25,7 @@ HOME = WORK / "home"
 PORT = 18766
 SILENT = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/CURRENTUSER"]
 PACKAGER = os.environ["CARGO_REMEDY"]
-PROGRAM = "voice-remedy.exe"
+PROGRAM = "VoiceRemedy.exe"
 
 
 def snapshot(folders):
