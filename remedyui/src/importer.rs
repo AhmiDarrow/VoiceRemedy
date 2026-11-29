@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use remedy_ui::core::Insets;
+use remedy_ui::a11y::{Live, Role, Semantics};
 use remedy_ui::core::host::FileDialog;
 use remedy_ui::layout::Align;
 use remedy_ui::reactive::{Signal, batch, untrack};
@@ -17,7 +17,7 @@ use crate::i18n::Tr;
 use crate::pitch::note_name;
 use crate::session::{Panel, Session};
 use crate::song::{self, MAX_NOTES, MAX_SECTION_SECONDS, SongNote, stamp};
-use crate::view::{linked, region, visible_when};
+use crate::view::{Margin, icon_button, label, linked, panel_title, region, responsive, visible_when};
 
 /// What the panel holds. It outlives the panel being closed, as the recording does.
 #[derive(Clone)]
@@ -26,6 +26,8 @@ pub struct Importer {
     tr: Tr,
     audio: Rc<RefCell<Option<Arc<SongAudio>>>>,
     job: Rc<RefCell<Option<BackgroundJob>>>,
+    /// Counts analyses, so a time limit only ends the one it was set for.
+    ticket: Rc<std::cell::Cell<u64>>,
     /// The loaded recording's length in seconds; 0 while there is none.
     seconds: Signal<f64>,
     title: Signal<String>,
@@ -42,11 +44,23 @@ pub struct Importer {
 
 impl Importer {
     pub fn new(x: Rc<Session>, tr: Tr) -> Importer {
+        let me = Importer::fresh(x, tr);
+        // An update waits while a song is being opened or analysed, or is loaded and open.
+        let (s, busy, seconds) = (me.x.s, me.busy, me.seconds);
+        remedy_ui::reactive::Effect::new(move || {
+            let open = s.panel.get() == Panel::Importer && seconds.get() > 0.0;
+            s.importing.set(busy.get() || open);
+        });
+        me
+    }
+
+    fn fresh(x: Rc<Session>, tr: Tr) -> Importer {
         Importer {
             x,
             tr,
             audio: Rc::default(),
             job: Rc::default(),
+            ticket: Rc::default(),
             seconds: Signal::new(0.0),
             title: Signal::new(String::new()),
             words: Signal::new(String::new()),
@@ -60,7 +74,7 @@ impl Importer {
         }
     }
 
-    fn cancel(&self) {
+    pub fn cancel(&self) {
         if let Some(job) = self.job.borrow_mut().take() {
             job.cancel();
         }
@@ -199,6 +213,15 @@ impl Importer {
             },
         );
         *self.job.borrow_mut() = Some(job);
+        // As the shipped app's worker did, give up after 30 seconds.
+        self.ticket.set(self.ticket.get() + 1);
+        let (me, ticket) = (self.clone(), self.ticket.get());
+        self.x.ui.after(std::time::Duration::from_secs(30), move || {
+            if me.ticket.get() == ticket && untrack(|| me.busy.get()) {
+                me.cancel();
+                me.error.set("Analysis took too long. Choose a shorter section.".into());
+            }
+        });
     }
 
     fn add_note(&self) {
@@ -231,13 +254,18 @@ impl Importer {
     }
 
     fn button(&self, key: &'static str, f: impl Fn(&Importer) + 'static) -> El {
+        self.styled(key, "vr_secondary", f)
+    }
+
+    fn styled(&self, key: &'static str, variant: &'static str, f: impl Fn(&Importer) + 'static) -> El {
         let me = self.clone();
-        w::button(&self.x.ui, self.tr.t(key), move || f(&me))
+        icon_button(&self.x.ui, None, false, self.tr.t(key), variant, move || f(&me))
     }
 
     /// A text field that keeps its value while the panel is closed or rebuilt.
-    fn field(&self, label: String, value: Signal<String>, placeholder: String) -> El {
-        let field = w::text_input(&self.x.ui, label).placeholder(placeholder);
+    fn field(&self, label: String, value: Signal<String>, placeholder: String, longest: usize) -> El {
+        let field = w::text_input(&self.x.ui, label.clone()).placeholder(placeholder).max_length(longest);
+        let _ = field.el().variant("vr");
         field.set_value(&untrack(|| value.get()));
         let typed = field.clone();
         let field = field.on_change(move || value.set(typed.value()));
@@ -248,45 +276,49 @@ impl Importer {
                 field.set_value(&now);
             }
         });
-        el
+        w::field(&self.x.ui, label, el)
     }
 
     pub fn view(&self) -> El {
         let (ui, tr) = (self.x.ui.clone(), self.tr);
         let me = self.clone();
-        let title = w::row(&ui)
-            .gap(12.0)
-            .align(Align::Center)
-            .child(w::heading(&ui, 2, tr.t("import.title")))
-            .child(w::spacer(&ui))
-            .child(self.button("import.close", |me| {
-                me.cancel();
-                me.x.open_panel(Panel::Importer);
-            }));
+        let closer = self.clone();
+        let title = panel_title(&ui, tr, "import.title", "import.close", move || {
+            closer.cancel();
+            closer.x.open_panel(Panel::Importer);
+        });
         let seconds = self.seconds;
         let busy = self.busy;
         let error = self.error;
         let working = w::row(&ui)
             .gap(10.0)
             .align(Align::Center)
-            .child(w::text(&ui, tr.t("import.working")))
+            .child(label(&ui, tr.t("import.working"), "vr_body"))
             .child(self.button("import.cancel", Importer::cancel));
         let loaded = region(&ui, move || seconds.get() > 0.0 && !busy.get(), move |&on| {
             if on { me.loaded() } else { w::column(&me.x.ui) }
         });
         // Closing the panel stops analysis and sound.
         let me = self.clone();
+        let file = w::column(&ui)
+            .variant("vr_file")
+            .gap(8.0)
+            .align(Align::Start)
+            .child(label(&ui, tr.t("import.choose"), "vr_hint_small"))
+            .child(self.styled("import.choose", "vr_secondary", Importer::choose_file).disabled(move || busy.get()));
+        let alert = label(&ui, move || tr.known(&error.get()), "vr_error").semantics(move || {
+            Semantics::new(Role::Alert).label(tr.known(&error.get())).live(Live::Assertive)
+        });
         w::card(&ui)
+            .variant(responsive(&ui, "vr_panel", "vr_panel_narrow"))
             .gap(12.0)
-            .padding(Insets::all(20.0))
+            .margin_top(25.0)
             .child(title)
-            .child(w::text(&ui, tr.t("import.lead")))
-            .child(w::row(&ui).child(self.button("import.choose", Importer::choose_file).disabled(move || busy.get())))
-            .child(w::text(&ui, tr.t("import.formats")).variant("muted"))
-            .child(visible_when(working, move || busy.get()))
-            .child(visible_when(w::text(&ui, move || tr.known(&error.get())).variant("error"), move || {
-                !error.with(String::is_empty)
-            }))
+            .child(label(&ui, tr.t("import.lead"), "vr_body"))
+            .child(file)
+            .child(label(&ui, tr.t("import.formats"), "vr_hint_small"))
+            .child(visible_when(working.semantics(Semantics::new(Role::Status).label(tr.t("import.working"))), move || busy.get()))
+            .child(visible_when(alert, move || !error.with(String::is_empty)))
             .child(loaded)
             .on_removed(move || me.cancel())
     }
@@ -306,7 +338,8 @@ impl Importer {
             )
         };
         let steps = w::wrap(&ui)
-            .gap(8.0)
+            .gap(10.0)
+            .align(Align::Center)
             .child(
                 self.button("import.prev", |me| {
                     me.move_section(untrack(|| me.start.get() - me.span.get()));
@@ -332,9 +365,12 @@ impl Importer {
         let total = untrack(|| seconds.get());
         let hear = {
             let me = self.clone();
-            w::button(
+            icon_button(
                 &ui,
+                None,
+                false,
                 move || tr.t(if hearing.get() { "import.stop" } else { "import.hear" }),
+                "vr_secondary",
                 move || me.preview(),
             )
         };
@@ -354,18 +390,18 @@ impl Importer {
         };
         let teach = w::column(&ui)
             .gap(8.0)
-            .child(self.field(tr.t("import.words"), self.words, tr.t("import.placeholder")))
-            .child(w::text(&ui, counts).variant("muted"))
-            .child(w::text(&ui, tr.t("import.saved")).variant("muted"))
-            .child(w::row(&ui).child(self.button("import.teach", Importer::teach).variant("primary")));
-        card.child(self.field(tr.t("import.name"), self.title, String::new()))
-            .child(w::text(&ui, where_).variant("muted"))
+            .child(self.field(tr.t("import.words"), self.words, tr.t("import.placeholder"), 500))
+            .child(label(&ui, counts, "vr_hint_small"))
+            .child(label(&ui, tr.t("import.saved"), "vr_hint_small"))
+            .child(w::row(&ui).fill_width().child(self.styled("import.teach", "vr_primary", Importer::teach)));
+        card.child(self.field(tr.t("import.name"), self.title, String::new(), 100))
+            .child(label(&ui, where_, "vr_hint_small"))
             .child(steps)
             .child(w::field(&ui, tr.t("import.start"), w::stepper(&ui, tr.t("import.start"), from, 0.0, (total - 1.0).max(0.0), 0.5)))
             .child(w::field(&ui, tr.t("import.length"), w::stepper(&ui, tr.t("import.length"), long, 1.0, MAX_SECTION_SECONDS.min(total).max(1.0), 0.5)))
-            .child(w::row(&ui).gap(8.0).child(hear).child(self.button("import.find", Importer::analyse).variant("primary")))
-            .child(w::text(&ui, tr.t("import.estimate")).variant("muted"))
-            .child(visible_when(w::heading(&ui, 3, tr.t("import.review")), move || {
+            .child(w::wrap(&ui).gap(10.0).align(Align::Center).fill_width().child(hear).child(self.styled("import.find", "vr_primary", Importer::analyse)))
+            .child(label(&ui, tr.t("import.estimate"), "vr_hint_small"))
+            .child(visible_when(w::heading(&ui, 3, tr.t("import.review")).variant("vr_song").margin_top(12.0), move || {
                 estimated.get() || !notes.with(Vec::is_empty)
             }))
             .child(rows)
@@ -380,7 +416,7 @@ impl Importer {
         let grid = w::wrap(&ui).gap(10.0);
         for i in 0..count {
             let n = (i + 1).to_string();
-            let holder = w::column(&ui).gap(4.0);
+            let holder = w::column(&ui).variant("vr_note_box").gap(8.0).layout(|l| l.min_width = remedy_ui::layout::Length::Px(85.0));
             let midi = move || notes.with(|all| all.get(i).map_or(60, |v| v.midi));
             let chosen = linked(
                 &holder,
@@ -395,7 +431,7 @@ impl Importer {
             );
             let names = (36..=84).map(|m| note_name(f64::from(m))).collect();
             let me = self.clone();
-            let remove = w::button(&ui, tr.t("import.remove"), move || {
+            let remove = icon_button(&ui, None, false, tr.t("import.remove"), "vr_small", move || {
                 me.words.set(String::new());
                 me.notes.update(|all| {
                     if i < all.len() {
@@ -410,7 +446,7 @@ impl Importer {
             );
             let _ = grid.clone().child(
                 holder
-                    .child(w::text(&ui, tr.fill("import.note", &[("n", &n)])))
+                    .child(label(&ui, tr.fill("import.note", &[("n", &n)]), "vr_note_label"))
                     .child(w::select(&ui, tr.fill("import.pitch", &[("n", &n)]), names, chosen))
                     .child(remove),
             );

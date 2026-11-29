@@ -20,13 +20,15 @@ name = "VoiceRemedy"
 path = "src/main.rs"
 
 [dependencies]
-remedy-ui = { path = "../../Projects/RemedyUI/crates/remedy-ui", features = ["playback"] }
+remedy-ui = { path = "../../Projects/RemedyUI/crates/remedy-ui", features = ["playback", "update"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 leveldb-core = "0.1"
 
 [dev-dependencies]
-remedy-ui = { path = "../../Projects/RemedyUI/crates/remedy-ui", features = ["playback", "headless", "devtools"] }
+remedy-ui = { path = "../../Projects/RemedyUI/crates/remedy-ui", features = ["playback", "update", "headless", "devtools"] }
+# A throwaway update key for signature tests; releases use the real one.
+minisign = "=0.10.0"
 
 [profile.release]
 lto = "fat"

@@ -42,6 +42,45 @@ The version code comes from the Cargo version (`major*10000 + minor*100 + patch`
 10000, above the shipped 12). Android 8.0 (API 26) is now the minimum; the shipped app
 allowed 7.0, and 0.7.0 installs (older key) still cannot update in place.
 
+## Updates
+
+The app updates itself (`src/update.rs`, RemedyUI's `update` feature), as the other Remedy
+apps do. 20 seconds after start, then every 4 hours (15 minutes after a failed check,
+doubling up to 4 hours), it reads
+`https://github.com/AhmiDarrow/VoiceRemedy/releases/latest/download/latest.json`. A newer
+release is downloaded, checked against the update key, and installed: Windows runs Setup
+silently and Setup reopens the app (`[windows] relaunch_after_update`); Android hands the APK
+to the system installer, which asks the person. It never installs while a lesson, the
+microphone, a melody preview, a panel's sound or a song import is under way; it waits for
+them to end. "Install updates automatically" (About) is on by default; turned off, the banner
+offers Install instead. About also has "Check for updates". `VOICEREMEDY_UPDATE_FEED` (an
+Android launch extra of the same name) points at another feed for tests;
+`VOICEREMEDY_NO_UPDATE=1` stops the automatic checks.
+
+**The key.** `pack/update.pub` is the update key's public half; `build.rs` builds it into
+the program. A build without that file offers no updates and About says so. The secret half
+is `../../Keys/VoiceRemedy/voiceremedy-update.key` (no password). It never goes into this
+repository, onto the hub or into tests: the tests and `pack/e2e_update.py` use throwaway
+keys they make themselves.
+
+## Release
+
+On the machine that holds the keys, in this folder:
+
+1. Raise `version` in `Cargo.toml`.
+2. Set `REMEDY_UPDATE_KEY=../../Keys/VoiceRemedy/voiceremedy-update.key` and
+   `REMEDY_ANDROID_KEYSTORE_PASSWORD`; have `minisign` on `PATH`.
+3. `python pack/release.py`: it stops at once if `pack/update.pub` or either key is missing,
+   runs the tests, packages Windows and Android (each file gets a `.sig`), checks every
+   signature against `pack/update.pub`, and writes `target/release-upload` with
+   `latest.json` (`pack/latest_json.py`).
+4. Optional, before publishing: `python pack/e2e_update.py` installs a throwaway test copy,
+   lets it update itself from a local server with no clicks, checks a tampered download is
+   refused, and removes the copy (needs `CARGO_REMEDY` and `minisign`; it never uses the
+   release key and leaves an installed VoiceRemedy alone).
+5. Create the `v<version>` GitHub release and upload everything in `target/release-upload`,
+   `latest.json` included (installed apps find the release through it).
+
 ## What carries over
 
 On the first launch, while the app has no data files of its own, it imports practice

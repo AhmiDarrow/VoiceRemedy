@@ -46,6 +46,8 @@ fn a_first_launch_brings_over_checked_data_and_leaves_the_old_alone() {
             mode: Mode::Phrase,
             lesson_id: Some("import-fixture-1".into()),
             locale: Some("de".into()),
+            // The shipped app had no updater: carried-over settings keep the default.
+            auto_update: true,
         }
     );
     // Stored as Latin-1; the out-of-bounds row is left out.

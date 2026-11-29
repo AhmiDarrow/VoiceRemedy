@@ -22,6 +22,8 @@ pub struct Preferences {
     pub mode: Mode,
     pub lesson_id: Option<String>,
     pub locale: Option<String>,
+    /// Updates install on their own (the person can turn it off).
+    pub auto_update: bool,
 }
 
 impl Default for Preferences {
@@ -34,6 +36,7 @@ impl Default for Preferences {
             mode: Mode::Echo,
             lesson_id: None,
             locale: None,
+            auto_update: true,
         }
     }
 }

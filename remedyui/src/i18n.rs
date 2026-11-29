@@ -45,6 +45,11 @@ static CATALOGS: LazyLock<[HashMap<String, String>; 11]> = LazyLock::new(|| {
     ]
 });
 
+/// The port's own words (the updater), kept apart from the shipped app's catalogs.
+static OWN: LazyLock<HashMap<String, HashMap<String, String>>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../data/update-i18n.json")).expect("built-in catalog (checked by tests)")
+});
+
 pub fn index_of(id: &str) -> Option<usize> {
     LOCALES.iter().position(|l| l.0 == id)
 }
@@ -79,7 +84,10 @@ impl Tr {
     }
 
     fn find(self, key: &str) -> Option<&'static str> {
-        let filled = |i: usize| CATALOGS[i].get(key).map(String::as_str).filter(|s| !s.trim().is_empty());
+        let filled = |i: usize| {
+            let own = || OWN.get(LOCALES[i].0).and_then(|c| c.get(key));
+            CATALOGS[i].get(key).or_else(own).map(String::as_str).filter(|s| !s.trim().is_empty())
+        };
         filled(self.locale()).or_else(|| filled(0))
     }
 
@@ -113,6 +121,17 @@ impl Tr {
         }
         let full = format!("coach.{key}");
         self.find(&full).map(str::to_owned).or_else(|| english.cloned()).unwrap_or(full)
+    }
+
+    /// A whole percentage as `Intl.NumberFormat` writes it in each language (English keeps
+    /// the shipped app's plain "75%").
+    pub fn percent(self, value: f64) -> String {
+        let n = value.round();
+        match LOCALES[self.locale()].0 {
+            "es" | "de" | "ru" => format!("{n}\u{a0}%"),
+            "fr" => format!("{n}\u{202f}%"),
+            _ => format!("{n}%"),
+        }
     }
 
     pub fn plural_key(self, prefix: &str, count: usize) -> String {

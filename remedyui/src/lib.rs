@@ -6,16 +6,17 @@ pub mod data;
 pub mod i18n;
 pub mod importer;
 pub mod legacy;
+pub mod look;
 pub mod pitch;
 pub mod session;
 pub mod song;
 pub mod store;
+pub mod update;
 pub mod view;
 
 use std::rc::Rc;
 
 use remedy_ui::reactive::Effect;
-use remedy_ui::themes::{self, ThemeChoice};
 use remedy_ui::{App, AppConfig, Ui, WindowSpec};
 
 use audio::Host;
@@ -23,10 +24,9 @@ use session::Session;
 use store::Store;
 
 pub fn config() -> AppConfig {
-    let theme = ThemeChoice::Palette("light".into()).resolve(None, false);
     AppConfig::new("VoiceRemedy")
         .app_id("com.ahmidarrow.voiceremedy")
-        .theme(theme, themes::sheet)
+        .theme(look::theme(), look::sheet)
         .single_instance()
 }
 
@@ -36,7 +36,7 @@ pub fn app(app: &App) {
         let profiles = legacy::profiles(&data);
         legacy::import(&Store(Some(data)), &profiles);
     }
-    open(app, remedy_ui::playback::platform_host().ok(), |_| {});
+    open(app, remedy_ui::playback::platform_host().ok(), |x| update::start(&x));
 }
 
 /// Opens the coach on `host` (tests give their own), handing the session to `ready`.

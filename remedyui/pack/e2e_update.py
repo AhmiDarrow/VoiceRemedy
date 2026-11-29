@@ -1,0 +1,163 @@
+"""A real self-update on this PC, with a test copy that cannot touch an installed VoiceRemedy:
+its own name and folder. It makes a throwaway update key (never the release key), builds the
+current version and a newer one trusting only that key, installs the first, lets it update
+itself from a local server with no clicks, and checks the result. It also checks that a
+download which is not signed with the key is refused. pack/update.pub is put back afterwards.
+
+  python pack/e2e_update.py        (from remedyui/; needs CARGO_REMEDY and minisign)
+"""
+import base64, functools, hashlib, http.server, json, os, pathlib, shutil, subprocess, threading, time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+WORK = ROOT / "target" / "e2e"
+NAME = "VoiceRemedy Test"
+INSTALL = pathlib.Path(os.environ["LOCALAPPDATA"]) / "Programs" / NAME
+REAL = pathlib.Path(os.environ["LOCALAPPDATA"]) / "Programs" / "VoiceRemedy"
+PORT = 18766
+SILENT = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/CURRENTUSER"]
+PACKAGER = os.environ["CARGO_REMEDY"]
+PROGRAM = "voice-remedy.exe"
+
+
+def snapshot(folder):
+    if not folder.exists():
+        return {}
+    return {str(f.relative_to(folder)): (f.stat().st_size, f.stat().st_mtime_ns)
+            for f in folder.rglob("*") if f.is_file()}
+
+
+def throwaway_key():
+    """A key pair for this run only, in target/e2e."""
+    secret, public = WORK / "test.key", WORK / "test.pub"
+    subprocess.run(["minisign", "-G", "-W", "-s", str(secret), "-p", str(public)], check=True)
+    return secret, public
+
+
+def build(version, secret, public):
+    """Packages the test identity at `version`, trusting `public`; then puts the sources back."""
+    files = [ROOT / "Cargo.toml", ROOT / "Cargo.lock", ROOT / "remedy.toml", ROOT / "pack" / "update.pub"]
+    saved = {f: f.read_bytes() for f in files if f.exists()}
+    try:
+        manifest = files[0]
+        text = manifest.read_text(encoding="utf-8")
+        current = text.split('version = "', 1)[1].split('"', 1)[0]
+        manifest.write_text(text.replace(f'version = "{current}"', f'version = "{version}"', 1), encoding="utf-8")
+        config = files[2].read_text(encoding="utf-8")
+        # Its own name, and nothing of the shipped app's install to take over.
+        config = config.replace('name = "VoiceRemedy"', f'name = "{NAME}"')
+        config = config.replace('id = "com.ahmidarrow.voiceremedy"', 'id = "com.ahmidarrow.voiceremedy.e2etest"').replace('uninstall_key = "VoiceRemedy"', f'uninstall_key = "{NAME}-none"')
+        files[2].write_text(config, encoding="utf-8")
+        shutil.copy(public, files[3])
+        env = dict(os.environ, REMEDY_UPDATE_KEY=str(secret))
+        env.pop("REMEDY_UPDATE_KEY_PASSWORD", None)
+        subprocess.run([PACKAGER, "remedy", "package"], cwd=ROOT, check=True, env=env)
+    finally:
+        for f, data in saved.items():
+            f.write_bytes(data)
+    out = WORK / version
+    out.mkdir(parents=True, exist_ok=True)
+    for suffix in ("setup.exe", "setup.exe.sig"):
+        name = f"{NAME.replace(' ', '')}_{version}_x64-{suffix}"
+        found = next((ROOT / "target" / "remedy" / "dist").glob(f"*_{version}_x64-{suffix}"))
+        shutil.copy(found, out / name)
+    return out / f"{NAME.replace(' ', '')}_{version}_x64-setup.exe"
+
+
+def running():
+    script = (f"Get-Process -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq '{INSTALL / PROGRAM}' }}"
+              " | ForEach-Object { $_.Id }")
+    out = subprocess.run(["pwsh", "-NoProfile", "-Command", script], capture_output=True, text=True).stdout
+    return [int(line) for line in out.split() if line.strip()]
+
+
+def stop_test_copy():
+    for pid in running():
+        subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
+
+
+def version_of(exe):
+    script = f"(Get-Item -LiteralPath '{exe}').VersionInfo.ProductVersion"
+    return subprocess.run(["pwsh", "-NoProfile", "-Command", script], capture_output=True, text=True).stdout.strip()
+
+
+def wait(what, check, seconds=120):
+    end = time.time() + seconds
+    while time.time() < end:
+        got = check()
+        if got:
+            return got
+        time.sleep(1)
+    raise AssertionError(f"never happened: {what}")
+
+
+def feed(setup):
+    signature = pathlib.Path(f"{setup}.sig").read_bytes()
+    entry = {"url": f"http://127.0.0.1:{PORT}/{setup.name}", "signature": base64.b64encode(signature).decode(),
+             "sha256": hashlib.sha256(setup.read_bytes()).hexdigest(), "size": setup.stat().st_size}
+    version = setup.name.split("_")[1]
+    (setup.parent / "latest.json").write_text(json.dumps({"version": version, "platforms": {"windows-x86_64": entry}}))
+
+
+def start(folder):
+    env = dict(os.environ, VOICEREMEDY_UPDATE_FEED=f"http://127.0.0.1:{PORT}/latest.json")
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(folder))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    subprocess.Popen([str(INSTALL / PROGRAM)], env=env)
+    return server
+
+
+def main():
+    assert not INSTALL.exists(), f"{INSTALL} already exists: remove the old test copy first"
+    real_before = snapshot(REAL)
+    shutil.rmtree(WORK, ignore_errors=True)
+    WORK.mkdir(parents=True)
+    secret, public = throwaway_key()
+    old = build("1.0.0", secret, public)
+    new = build("1.0.1", secret, public)
+    server = None
+    try:
+        subprocess.run([str(old), *SILENT], check=True, timeout=180)
+        wait("the first install", lambda: (INSTALL / PROGRAM).exists())
+        time.sleep(3)
+        stop_test_copy()
+        print("ok   installed 1.0.0 silently")
+
+        # A download that does not match its signature is refused, and nothing changes.
+        bad = WORK / "bad"
+        bad.mkdir()
+        (bad / new.name).write_bytes(new.read_bytes() + b"changed")
+        shutil.copy(f"{new}.sig", bad / f"{new.name}.sig")
+        feed(bad / new.name)
+        server = start(bad)
+        time.sleep(30)
+        assert version_of(INSTALL / PROGRAM) == "1.0.0", "a tampered download was installed"
+        assert running(), "the app should still be running after refusing the download"
+        server.shutdown()
+        server.server_close()
+        server = None
+        stop_test_copy()
+        print("ok   a tampered download is refused")
+
+        # The real thing: the first check comes 20 s after start, then no clicks.
+        feed(new)
+        server = start(new.parent)
+        first = wait("the app starts", running, 30)[0]
+        wait("1.0.1 installs", lambda: version_of(INSTALL / PROGRAM) == "1.0.1", 180)
+        wait("the new version reopens", lambda: [p for p in running() if p != first], 90)
+        print("ok   1.0.0 updated itself to 1.0.1 with no clicks, and reopened")
+    finally:
+        if server:
+            server.shutdown()
+            server.server_close()
+        stop_test_copy()
+        uninstaller = INSTALL / "unins000.exe"
+        if uninstaller.exists():
+            subprocess.run([str(uninstaller), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], timeout=180)
+            time.sleep(5)
+        assert snapshot(REAL) == real_before, "the installed VoiceRemedy changed"
+        print("ok   the installed VoiceRemedy is untouched")
+
+
+if __name__ == "__main__":
+    main()
