@@ -22,6 +22,9 @@ LOCAL, ROAMING = pathlib.Path(os.environ["LOCALAPPDATA"]), pathlib.Path(os.envir
 REAL = [LOCAL / "Programs" / "VoiceRemedy", LOCAL / "VoiceRemedy", ROAMING / "VoiceRemedy",
         LOCAL / "com.ahmidarrow.voiceremedy"]
 HOME = WORK / "home"
+# Its own target folder; VOICEREMEDY_E2E_TARGET moves it to a shorter path when a deep
+# checkout runs past the Windows path limit while linking.
+TARGET = pathlib.Path(os.environ.get("VOICEREMEDY_E2E_TARGET") or WORK / "target")
 PORT = 18766
 SILENT = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/CURRENTUSER"]
 PACKAGER = os.environ["CARGO_REMEDY"]
@@ -64,7 +67,7 @@ def build(version, secret, public):
         config = config.replace('id = "com.ahmidarrow.voiceremedy"', 'id = "com.ahmidarrow.voiceremedy.e2etest"').replace('uninstall_key = "VoiceRemedy"', f'uninstall_key = "{NAME}-none"')
         files[2].write_text(config, encoding="utf-8")
         shutil.copy(public, files[3])
-        env = dict(os.environ, REMEDY_UPDATE_KEY=str(secret), CARGO_TARGET_DIR=str(WORK / "target"))
+        env = dict(os.environ, REMEDY_UPDATE_KEY=str(secret), CARGO_TARGET_DIR=str(TARGET))
         env.pop("REMEDY_UPDATE_KEY_PASSWORD", None)
         subprocess.run([PACKAGER, "remedy", "package"], cwd=ROOT, check=True, env=env)
     finally:
@@ -74,7 +77,7 @@ def build(version, secret, public):
     out.mkdir(parents=True, exist_ok=True)
     for suffix in ("setup.exe", "setup.exe.sig"):
         name = f"{NAME.replace(' ', '')}_{version}_x64-{suffix}"
-        found = next((WORK / "target" / "remedy" / "dist").glob(f"*_{version}_x64-{suffix}"))
+        found = next((TARGET / "remedy" / "dist").glob(f"*_{version}_x64-{suffix}"))
         shutil.copy(found, out / name)
     return out / f"{NAME.replace(' ', '')}_{version}_x64-setup.exe"
 
@@ -94,6 +97,14 @@ def stop_test_copy():
 def version_of(exe):
     script = f"(Get-Item -LiteralPath '{exe}').VersionInfo.ProductVersion"
     return subprocess.run(["pwsh", "-NoProfile", "-Command", script], capture_output=True, text=True).stdout.strip()
+
+
+def last_input():
+    """When Windows last saw keyboard or mouse input (GetLastInputInfo ticks)."""
+    import ctypes
+    info = (ctypes.c_uint * 2)(8, 0)
+    ctypes.windll.user32.GetLastInputInfo(info)
+    return info[1]
 
 
 def wait(what, check, seconds=120):
@@ -161,10 +172,13 @@ def main():
 
         # No press: the first check (20 s after start) finds 1.0.1 and only offers it.
         feed(new)
+        typed = last_input()
         server = start(new.parent)
         wait("the app starts", running, 30)
         time.sleep(45)
-        assert version_of(INSTALL / PROGRAM) == "1.0.0", "an update installed without a press"
+        # The new window takes the foreground: keys typed meanwhile can press Update.
+        assert version_of(INSTALL / PROGRAM) == "1.0.0", ("an update installed without a press" +
+            (" (but there was keyboard or mouse input: run again untouched)" if last_input() != typed else ""))
         assert running(), "the app should still be running, offering the update"
         stop_test_copy()
         print("ok   an update found is only offered: nothing installs without a press")
