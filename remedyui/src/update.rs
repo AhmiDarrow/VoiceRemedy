@@ -1,7 +1,9 @@
 //! Updates, as every Remedy app does them: a check 20 seconds after start and every four hours
-//! (sooner again after failures, backing off), a verified download, and a silent Setup that
-//! reopens the app. It installs on its own unless the person turns that off, and never while a
-//! lesson, the microphone, a preview, a sound or a song import is under way.
+//! (sooner again after failures, backing off). A newer release is only offered: nothing is
+//! downloaded or installed until the person presses Update. That one press downloads, verifies,
+//! runs Setup silently and Setup reopens the new app. Pressed while a lesson, the microphone, a
+//! preview, a sound or a song import is under way, it says so and installs as soon as that ends
+//! (Cancel drops it).
 //!
 //! What is trusted: a download signed with VoiceRemedy's update key (`pack/update.pub`, built
 //! in). A build without that file offers no updates at all and says so.
@@ -31,7 +33,7 @@ pub const FIRST_CHECK: Duration = Duration::from_secs(20);
 pub const EVERY: Duration = Duration::from_secs(4 * 3600);
 /// Setup runs with no window, closes the app if it is still open, and reopens it.
 #[cfg(windows)]
-const INSTALLER_ARGS: [&str; 6] =
+pub const INSTALLER_ARGS: [&str; 6] =
     ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/FORCECLOSEAPPLICATIONS", "/CURRENTUSER"];
 
 /// What the updater holds for one window.
@@ -40,7 +42,16 @@ pub struct Updates {
     release: RefCell<Option<Release>>,
     downloaded: RefCell<Option<PathBuf>>,
     failures: Cell<u32>,
+    /// `--install-update`: press Update once the check finds the release.
+    asked: Cell<bool>,
+    /// Tests: another feed and key in place of the built-in ones.
+    pub custom: RefCell<Option<UpdateConfig>>,
+    /// Tests: what runs a verified download in place of Setup (or Android's installer).
+    pub installer: RefCell<Option<Installer>>,
 }
+
+/// Runs a verified download in place of the real install (tests).
+pub type Installer = Rc<dyn Fn(&Path) -> Result<(), String>>;
 
 impl Updates {
     pub fn new() -> Updates {
@@ -49,6 +60,9 @@ impl Updates {
             release: RefCell::default(),
             downloaded: RefCell::default(),
             failures: Cell::new(0),
+            asked: Cell::new(false),
+            custom: RefCell::default(),
+            installer: RefCell::default(),
         }
     }
 }
@@ -94,8 +108,8 @@ pub fn next_check(failures: u32) -> Duration {
     Duration::from_secs(15 * 60).saturating_mul(1u32 << (failures - 1).min(16)).min(EVERY)
 }
 
-/// Starts the automatic checks, and installs a downloaded update as soon as nothing would be
-/// cut off. Does nothing in a build without the update key.
+/// Starts the automatic checks, and installs an update the person asked for as soon as nothing
+/// would be cut off. Does nothing in a build without the update key.
 pub fn start(x: &Rc<Session>) {
     if PUBLIC_KEY.is_none() {
         return;
@@ -107,6 +121,11 @@ pub fn start(x: &Rc<Session>) {
             untrack(|| install_when_safe(&x));
         }
     });
+    // `--install-update` (the release tests) checks at once and presses Update itself.
+    if std::env::args().any(|a| a == "--install-update") {
+        x.updates.asked.set(true);
+        check(x, true);
+    }
     schedule(x, FIRST_CHECK);
 }
 
@@ -130,8 +149,13 @@ pub fn check_now(x: &Rc<Session>) {
     check(x, true);
 }
 
+/// The session's updater settings: a test's own, else the built-in ones.
+fn config_of(x: &Session) -> Option<UpdateConfig> {
+    x.updates.custom.borrow().clone().or_else(config)
+}
+
 fn check(x: &Rc<Session>, by_hand: bool) {
-    let Some(config) = config() else { return };
+    let Some(config) = config_of(x) else { return };
     if busy(x) {
         if !by_hand {
             schedule(x, EVERY);
@@ -150,10 +174,9 @@ fn check(x: &Rc<Session>, by_hand: bool) {
             let failures = match found {
                 Ok(Some(release)) => {
                     *x.updates.release.borrow_mut() = Some(release.clone());
-                    if untrack(|| x.s.auto_update.get()) {
-                        download(&x);
-                    } else {
-                        x.updates.state.set(UpdateState::Available(release));
+                    x.updates.state.set(UpdateState::Available(release));
+                    if x.updates.asked.replace(false) {
+                        update_now(&x);
                     }
                     0
                 }
@@ -203,9 +226,39 @@ fn download_folder() -> Option<PathBuf> {
     Some(cache_folder()?.join(format!("{NAME}-update")))
 }
 
+/// The Update button (and Try again): downloads, verifies and installs the release found, and
+/// Setup reopens the app. Over work in progress it waits for the work to end.
+pub fn update_now(x: &Rc<Session>) {
+    match untrack(|| x.updates.state.get()) {
+        UpdateState::Available(_) | UpdateState::Failed(_) => download(x),
+        UpdateState::Ready => install_when_safe(x),
+        _ => {}
+    }
+}
+
+/// Cancel while an update waits for work to end: nothing is installed, Update is offered again.
+pub fn cancel(x: &Rc<Session>) {
+    if !matches!(untrack(|| x.updates.state.get()), UpdateState::Ready) {
+        return;
+    }
+    x.updates.downloaded.borrow_mut().take();
+    if let Some(release) = x.updates.release.borrow().clone() {
+        x.updates.state.set(UpdateState::Available(release));
+    }
+}
+
+/// Whether Update (or Try again) has something to fetch.
+pub fn can_update(x: &Session, state: &UpdateState) -> bool {
+    match state {
+        UpdateState::Available(_) => true,
+        UpdateState::Failed(_) => x.updates.release.borrow().is_some(),
+        _ => false,
+    }
+}
+
 /// Downloads and verifies the release found; it installs once nothing would be cut off.
-pub fn download(x: &Rc<Session>) {
-    let (Some(release), Some(config)) = (x.updates.release.borrow().clone(), config()) else { return };
+fn download(x: &Rc<Session>) {
+    let (Some(release), Some(config)) = (x.updates.release.borrow().clone(), config_of(x)) else { return };
     x.updates.state.set(UpdateState::Downloading(None));
     let state = x.updates.state;
     let waker = remedy_ui::reactive::waker().ok();
@@ -246,7 +299,15 @@ pub fn install_when_safe(x: &Rc<Session>) {
     else {
         return;
     };
-    install(x, &file, &release);
+    let hook = x.updates.installer.borrow().clone();
+    match hook {
+        Some(run) => {
+            if let Err(e) = run(&file) {
+                fail(x, &e);
+            }
+        }
+        None => install(x, &file, &release),
+    }
 }
 
 #[cfg(not(target_os = "android"))]
@@ -292,7 +353,9 @@ fn install(x: &Rc<Session>, file: &Path, release: &Release) {
 /// Says what went wrong, and opens the download page so the update can be done by hand.
 fn fail(x: &Rc<Session>, detail: &str) {
     x.updates.state.set(UpdateState::Failed(detail.to_owned()));
-    x.app.open_url(RELEASES, |_| {});
+    if x.updates.custom.borrow().is_none() {
+        x.app.open_url(RELEASES, |_| {});
+    }
 }
 
 /// The strip at the top of the page: what an update is doing. Empty while idle.
@@ -304,21 +367,27 @@ pub fn banner(ui: &Ui, x: &Rc<Session>, tr: Tr) -> El {
     words.downloading = tr.t("update.downloading");
     words.ready = tr.t("update.ready");
     words.install = tr.t("update.install");
-    // Setup reopens the app; there is no Restart button.
-    words.restart = None;
+    // Setup reopens the app, so the button beside "ready" (shown only while it waits for work
+    // to end) cancels instead.
+    words.restart = Some(tr.t("update.cancel"));
     words.progress = tr.t("update.progress");
     words.failure = Rc::new(move |detail: &str| tr.fill("update.failed", &[("detail", detail)]));
     let weak = Rc::downgrade(x);
+    let again = weak.clone();
     up::update_banner_with(
         ui,
         x.updates.state,
         &words,
         move || {
             if let Some(x) = weak.upgrade() {
-                download(&x);
+                update_now(&x);
             }
         },
-        || {},
+        move || {
+            if let Some(x) = again.upgrade() {
+                cancel(&x);
+            }
+        },
     )
 }
 

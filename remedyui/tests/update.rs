@@ -3,12 +3,14 @@
 
 use std::cell::RefCell;
 use std::io::Cursor;
+use std::path::Path;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use remedy_ui::a11y::Role;
 use remedy_ui::testing::TestApp;
-use remedy_ui::update::{self as up, Release, UpdateState};
+use remedy_ui::update::{self as up, Feed, Release, UpdateConfig, UpdateState};
 
 use voice_remedy::i18n::{LOCALES, Tr};
 use voice_remedy::session::{Panel, Session, Stage};
@@ -58,7 +60,15 @@ fn only_downloads_signed_with_the_update_key_are_trusted() {
 fn every_language_has_the_updater_words() {
     let locale = remedy_ui::reactive::Signal::new(0);
     let tr = Tr(locale);
-    let keys = ["update.check", "update.auto", "update.unavailable", "update.install", "update.progress", "update.allowInstalls"];
+    let keys = [
+        "update.check",
+        "update.unavailable",
+        "update.install",
+        "update.cancel",
+        "update.retry",
+        "update.progress",
+        "update.allowInstalls",
+    ];
     let english: Vec<String> = keys.iter().map(|k| tr.t(k)).collect();
     for (i, (code, _)) in LOCALES.iter().enumerate() {
         locale.set(i);
@@ -99,27 +109,214 @@ fn names(test: &TestApp) -> Vec<String> {
 }
 
 #[test]
-fn about_offers_the_check_and_full_auto_on_by_default() {
+fn about_offers_the_check_and_update_and_no_automatic_install() {
     let (mut test, x) = start();
-    assert!(x.s.auto_update.get(), "full automatic install is on by default");
     assert!(test.press(Role::Button, "About"));
     test.frames(2);
     assert!(test.find(Role::Button, "Check for updates").is_some(), "{:?}", names(&test));
-    let auto = test.node(Role::Check, "Install updates automatically").expect("the setting");
-    assert!(auto.states.contains(&"checked"));
-    assert!(test.press(Role::Check, "Install updates automatically"));
-    test.frames(2);
-    assert!(!x.s.auto_update.get());
-    assert!(!x.store.preferences().auto_update, "the setting is saved");
+    assert!(test.find(Role::Check, "Install updates automatically").is_none(), "the setting is gone");
+    assert!(test.find(Role::Button, "Update").is_none(), "nothing to update to yet");
 
     // The banner and About follow the updater's state, in the chosen language.
     x.updates.state.set(UpdateState::Available(Release::new("1.2.0", "https://example.com/x")));
     test.frames(2);
     assert!(names(&test).iter().any(|n| n == "Version 1.2.0 is available."), "{:?}", names(&test));
-    assert!(test.find(Role::Button, "Install").is_some());
+    assert!(test.find(Role::Button, "Update").is_some());
     x.s.locale.set(3);
     test.frames(3);
     assert!(names(&test).iter().any(|n| n == "Version 1.2.0 ist verfügbar."), "{:?}", names(&test));
+    assert!(test.find(Role::Button, "Aktualisieren").is_some(), "{:?}", names(&test));
+}
+
+#[test]
+fn saved_preferences_from_before_still_load() {
+    let dir = std::env::temp_dir().join(format!("voice-remedy-old-prefs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // Written while "Install updates automatically" existed.
+    std::fs::write(dir.join("preferences.json"), r#"{"autoUpdate":false,"base":50,"gentle":true}"#).unwrap();
+    let prefs = voice_remedy::store::Store(Some(dir.clone())).preferences();
+    assert_eq!((prefs.base, prefs.gentle), (50, true));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(windows)]
+#[test]
+fn setup_runs_silently_and_reopens_the_app() {
+    for arg in ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/CLOSEAPPLICATIONS", "/CURRENTUSER"] {
+        assert!(update::INSTALLER_ARGS.contains(&arg), "{arg}");
+    }
+    // cargo-remedy then leaves `skipifsilent` off Setup's launch entry: a silent Setup reopens
+    // the app.
+    let toml = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/remedy.toml")).unwrap();
+    assert!(toml.lines().any(|l| l.trim() == "relaunch_after_update = true"));
+}
+
+/// A tiny HTTP server: routes are `(path, body)`; `{base}` in a body becomes its address. It
+/// keeps the paths asked for.
+fn serve(routes: Vec<(&'static str, Vec<u8>)>) -> (String, Arc<Mutex<Vec<String>>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let routes: Vec<(&str, Vec<u8>)> = routes
+        .into_iter()
+        .map(|(p, b)| (p, String::from_utf8_lossy(&b).replace("{base}", &base).into_bytes()))
+        .collect();
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = asked.clone();
+    std::thread::spawn(move || {
+        for mut s in listener.incoming().flatten() {
+            let mut buf = [0u8; 4096];
+            let n = s.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let path = req.split_whitespace().nth(1).unwrap_or("/").to_owned();
+            log.lock().unwrap().push(path.clone());
+            let (status, body) = match routes.iter().find(|(p, _)| *p == path) {
+                Some((_, b)) => ("200 OK", b.clone()),
+                None => ("404 Not Found", Vec::new()),
+            };
+            let head =
+                format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = s.write_all(head.as_bytes());
+            let _ = s.write_all(&body);
+        }
+    });
+    (base, asked)
+}
+
+/// A latest.json for each desktop platform (the signature as minisign text, which the updater
+/// reads as well as base64 of it).
+fn feed_json(version: &str, file: &str, signature: &str) -> Vec<u8> {
+    let entry = serde_json::json!({ "url": format!("{{base}}/{file}"), "signature": signature });
+    serde_json::json!({
+        "version": version,
+        "platforms": {"windows-x86_64": entry, "linux-x86_64": entry, "darwin-aarch64": entry, "darwin-x86_64": entry},
+    })
+    .to_string()
+    .into_bytes()
+}
+
+fn wait(test: &mut TestApp, what: &str, done: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if done() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        test.host().advance(Duration::from_millis(20));
+        test.frames(1);
+    }
+    panic!("never happened: {what}\n{:?}", names(test));
+}
+
+fn local(feed: String, key: &minisign::KeyPair) -> Option<UpdateConfig> {
+    Some(UpdateConfig::new("1.0.0", Feed::Json(feed), key.pk.to_base64()))
+}
+
+type Installed = Rc<RefCell<Vec<Vec<u8>>>>;
+
+/// A session whose updater reads a local feed trusting `key`, and records what it would install.
+fn updating(feed: String, key: &minisign::KeyPair) -> (TestApp, Rc<Session>, Installed) {
+    let (mut test, x) = start();
+    *x.updates.custom.borrow_mut() = local(feed, key);
+    let installed: Installed = Rc::default();
+    let got = installed.clone();
+    *x.updates.installer.borrow_mut() = Some(Rc::new(move |file: &Path| {
+        got.borrow_mut().push(std::fs::read(file).map_err(|e| e.to_string())?);
+        Ok(())
+    }));
+    update::start(&x);
+    // The runner sets the first check's timer on the next frame.
+    test.frames(1);
+    (test, x, installed)
+}
+
+fn signed(key: &minisign::KeyPair, bytes: &[u8]) -> String {
+    minisign::sign(None, &key.sk, Cursor::new(bytes), None, None).unwrap().to_string()
+}
+
+#[test]
+fn nothing_downloads_or_installs_until_update_is_pressed_then_one_press_installs() {
+    // Throwaway keys: never the release key.
+    let ours = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let theirs = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let setup = b"VoiceRemedy 9.9.9 setup".to_vec();
+    let (base, asked) = serve(vec![
+        ("/latest.json", feed_json("9.9.9", "setup.exe", &signed(&ours, &setup))),
+        ("/bad/latest.json", feed_json("9.9.9", "setup.exe", &signed(&theirs, &setup))),
+        ("/setup.exe", setup.clone()),
+    ]);
+    let (mut test, x, installed) = updating(format!("{base}/bad/latest.json"), &ours);
+    let state = x.updates.state;
+
+    // The automatic check (20 s after start) finds the release and only offers it.
+    test.host().advance(update::FIRST_CHECK + Duration::from_secs(1));
+    wait(&mut test, "the offer", || matches!(state.get(), UpdateState::Available(_)));
+    for _ in 0..40 {
+        std::thread::sleep(Duration::from_millis(10));
+        test.host().advance(Duration::from_millis(500));
+        test.frames(1);
+    }
+    assert!(matches!(state.get(), UpdateState::Available(_)), "{:?}", state.get());
+    assert_eq!(*asked.lock().unwrap(), ["/bad/latest.json"], "only the feed was read: nothing downloaded");
+    assert!(installed.borrow().is_empty(), "nothing installed without a press");
+
+    // A download that fails its check: the error shows, nothing runs, About offers Try again.
+    assert!(test.press(Role::Button, "Update"));
+    wait(&mut test, "the refusal", || matches!(state.get(), UpdateState::Failed(_)));
+    assert!(installed.borrow().is_empty(), "a download signed with another key never runs");
+    assert!(test.press(Role::Button, "About"));
+    test.frames(2);
+    assert!(names(&test).iter().any(|n| n.starts_with("The update could not finish")), "{:?}", names(&test));
+    assert!(test.find(Role::Button, "Try again").is_some(), "{:?}", names(&test));
+
+    // Correctly signed now: one press downloads, verifies and installs (the real installer is
+    // Setup, run silently, which reopens the app).
+    *x.updates.custom.borrow_mut() = local(format!("{base}/latest.json"), &ours);
+    assert!(test.press(Role::Button, "Check for updates"));
+    wait(&mut test, "the offer again", || matches!(state.get(), UpdateState::Available(_)));
+    assert!(test.find(Role::Button, "Try again").is_none());
+    assert!(test.press(Role::Button, "Update"));
+    wait(&mut test, "the install", || !installed.borrow().is_empty());
+    assert_eq!(installed.borrow().as_slice(), [setup]);
+    assert!(asked.lock().unwrap().iter().any(|p| p == "/setup.exe"));
+}
+
+#[test]
+fn update_pressed_over_work_waits_for_it_and_can_be_cancelled() {
+    let key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let setup = b"VoiceRemedy 9.9.9 setup".to_vec();
+    let (base, _) = serve(vec![
+        ("/latest.json", feed_json("9.9.9", "setup.exe", &signed(&key, &setup))),
+        ("/setup.exe", setup.clone()),
+    ]);
+    let (mut test, x, installed) = updating(format!("{base}/latest.json"), &key);
+    let state = x.updates.state;
+    update::check_now(&x);
+    wait(&mut test, "the offer", || matches!(state.get(), UpdateState::Available(_)));
+
+    // A sound is playing: the press downloads, says it waits, and installs nothing yet.
+    x.s.hearing.set(true);
+    assert!(test.press(Role::Button, "Update"));
+    wait(&mut test, "downloaded", || state.get() == UpdateState::Ready);
+    test.frames(2);
+    assert!(installed.borrow().is_empty(), "never over work in progress");
+    let waiting = "Update downloaded. It installs when your practice is finished.";
+    assert!(names(&test).iter().any(|n| n == waiting), "{:?}", names(&test));
+    // Cancel: nothing installs when the sound ends, and Update is offered again.
+    assert!(test.press(Role::Button, "Cancel"));
+    test.frames(2);
+    assert!(matches!(state.get(), UpdateState::Available(_)));
+    x.s.hearing.set(false);
+    test.frames(3);
+    assert!(installed.borrow().is_empty(), "a cancelled update stays uninstalled");
+
+    // Pressed again over work, it installs the moment the work ends.
+    x.s.hearing.set(true);
+    assert!(test.press(Role::Button, "Update"));
+    wait(&mut test, "downloaded again", || state.get() == UpdateState::Ready);
+    assert!(installed.borrow().is_empty());
+    x.s.hearing.set(false);
+    wait(&mut test, "the install", || !installed.borrow().is_empty());
+    assert_eq!(installed.borrow().as_slice(), [setup]);
 }
 
 #[test]

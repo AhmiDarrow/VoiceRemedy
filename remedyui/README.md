@@ -48,14 +48,17 @@ The app updates itself (`src/update.rs`, RemedyUI's `update` feature), as the ot
 apps do. 20 seconds after start, then every 4 hours (15 minutes after a failed check,
 doubling up to 4 hours), it reads
 `https://github.com/AhmiDarrow/VoiceRemedy/releases/latest/download/latest.json`. A newer
-release is downloaded, checked against the update key, and installed: Windows runs Setup
-silently and Setup reopens the app (`[windows] relaunch_after_update`); Android hands the APK
-to the system installer, which asks the person. It never installs while a lesson, the
-microphone, a melody preview, a panel's sound or a song import is under way; it waits for
-them to end. "Install updates automatically" (About) is on by default; turned off, the banner
-offers Install instead. About also has "Check for updates". `VOICEREMEDY_UPDATE_FEED` (an
-Android launch extra of the same name) points at another feed for tests;
-`VOICEREMEDY_NO_UPDATE=1` stops the automatic checks.
+release is only offered: the banner and About show it with an Update button, and nothing is
+downloaded or installed until it is pressed. That one press downloads the release, checks it
+against the update key and installs it: Windows runs Setup silently (no wizard) and Setup
+reopens the new app (`[windows] relaunch_after_update`); Android hands the APK to the system
+installer, which asks the person (Android always does). Pressed while a lesson, the
+microphone, a melody preview, a panel's sound or a song import is under way, it says so and
+installs as soon as that ends; Cancel drops it. A failed update says why, opens the download
+page, and About offers Try again. About also has "Check for updates". `VOICEREMEDY_UPDATE_FEED`
+(an Android launch extra of the same name) points at another feed for tests;
+`VOICEREMEDY_NO_UPDATE=1` stops the automatic checks; `--install-update` checks at once and
+presses Update itself (the release tests).
 
 **The key.** `pack/update.pub` is the update key's public half; `build.rs` builds it into
 the program. A build without that file offers no updates and About says so. The secret half
@@ -75,7 +78,8 @@ On the machine that holds the keys, in this folder:
    signature against `pack/update.pub`, and writes `target/release-upload` with
    `latest.json` (`pack/latest_json.py`).
 4. Optional, before publishing: `python pack/e2e_update.py` installs a throwaway test copy,
-   lets it update itself from a local server with no clicks, checks a tampered download is
+   checks that it only offers an update it finds, then updates it from a local server as one
+   press of Update would (`--install-update`), checks a tampered download is
    refused, and removes the copy (needs `CARGO_REMEDY` and `minisign`; it never uses the
    release key and leaves an installed VoiceRemedy alone).
 5. Create the `v<version>` GitHub release and upload everything in `target/release-upload`,
