@@ -22,8 +22,7 @@ pub struct Preferences {
     pub mode: Mode,
     pub lesson_id: Option<String>,
     pub locale: Option<String>,
-    /// Updates install on their own (the person can turn it off).
-    pub auto_update: bool,
+    // An older `autoUpdate` (the removed "Install updates automatically") is ignored on read.
     /// The typeface's id in `look::FONTS` (empty: the default).
     pub font: String,
 }
@@ -38,7 +37,6 @@ impl Default for Preferences {
             mode: Mode::Echo,
             lesson_id: None,
             locale: None,
-            auto_update: true,
             font: String::new(),
         }
     }

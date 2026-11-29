@@ -1083,8 +1083,8 @@ impl Page {
         disclosure(ui, tr.t("app.about"), body, open)
     }
 
-    /// About's update part: where an update stands, a check by hand, and the full-auto setting.
-    /// A build without the update key says so and offers neither.
+    /// About's update part: where an update stands, a check by hand, and Update (or Try again)
+    /// when a newer version is offered. A build without the update key says so and offers neither.
     fn updates(&self) -> El {
         let (ui, x, tr) = (&self.ui, self.x.clone(), self.tr);
         let state = x.updates.state;
@@ -1094,20 +1094,19 @@ impl Page {
         if crate::update::PUBLIC_KEY.is_none() {
             return column;
         }
-        let s = x.s;
-        let turned = x.clone();
-        let auto = linked(&column, move || s.auto_update.get(), move |on| {
-            s.auto_update.set(on);
-            // Turned on with an update waiting: fetch it now, as the setting says.
-            if on && matches!(untrack(|| turned.updates.state.get()), remedy_ui::update::UpdateState::Available(_)) {
-                crate::update::download(&turned);
-            }
-        });
+        let offer = |key: &'static str, failed: bool| {
+            let (press, shown) = (x.clone(), x.clone());
+            visible_when(self.button(key, "vr_primary", move || crate::update::update_now(&press)), move || {
+                let now = state.get();
+                matches!(now, remedy_ui::update::UpdateState::Failed(_)) == failed
+                    && crate::update::can_update(&shown, &now)
+            })
+        };
         let check = {
             let x = x.clone();
             self.button("update.check", "vr_secondary", move || crate::update::check_now(&x))
         };
-        column.child(check).child(w::check(ui, tr.t("update.auto"), auto))
+        column.child(offer("update.install", false)).child(offer("update.retry", true)).child(check)
     }
 }
 

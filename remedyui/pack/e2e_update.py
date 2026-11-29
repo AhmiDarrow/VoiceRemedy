@@ -1,7 +1,9 @@
 """A real self-update on this PC, with a test copy that cannot touch an installed VoiceRemedy:
 its own name and folder. It makes a throwaway update key (never the release key), builds the
-current version and a newer one trusting only that key, installs the first, lets it update
-itself from a local server with no clicks, and checks the result. It also checks that a
+current version and a newer one trusting only that key, installs the first, and checks that
+on its own it only offers the newer one from a local server: nothing installs without a press
+of Update. Then it updates as that press would (`--install-update`: check now, press Update),
+and checks Setup ran with no wizard and reopened the new version. It also checks that a
 download which is not signed with the key is refused. pack/update.pub is put back afterwards.
 
   python pack/e2e_update.py        (from remedyui/; needs CARGO_REMEDY and minisign)
@@ -98,12 +100,12 @@ def feed(setup):
     (setup.parent / "latest.json").write_text(json.dumps({"version": version, "platforms": {"windows-x86_64": entry}}))
 
 
-def start(folder):
+def start(folder, *args):
     env = dict(os.environ, VOICEREMEDY_UPDATE_FEED=f"http://127.0.0.1:{PORT}/latest.json")
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(folder))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    subprocess.Popen([str(INSTALL / PROGRAM)], env=env)
+    subprocess.Popen([str(INSTALL / PROGRAM), *args], env=env)
     return server
 
 
@@ -129,7 +131,7 @@ def main():
         (bad / new.name).write_bytes(new.read_bytes() + b"changed")
         shutil.copy(f"{new}.sig", bad / f"{new.name}.sig")
         feed(bad / new.name)
-        server = start(bad)
+        server = start(bad, "--install-update")
         time.sleep(30)
         assert version_of(INSTALL / PROGRAM) == "1.0.0", "a tampered download was installed"
         assert running(), "the app should still be running after refusing the download"
@@ -139,13 +141,24 @@ def main():
         stop_test_copy()
         print("ok   a tampered download is refused")
 
-        # The real thing: the first check comes 20 s after start, then no clicks.
+        # No press: the first check (20 s after start) finds 1.0.1 and only offers it.
         feed(new)
         server = start(new.parent)
+        wait("the app starts", running, 30)
+        time.sleep(45)
+        assert version_of(INSTALL / PROGRAM) == "1.0.0", "an update installed without a press"
+        assert running(), "the app should still be running, offering the update"
+        stop_test_copy()
+        print("ok   an update found is only offered: nothing installs without a press")
+
+        # One press: download, verify, silent Setup, and the new version reopens.
+        server.shutdown()
+        server.server_close()
+        server = start(new.parent, "--install-update")
         first = wait("the app starts", running, 30)[0]
         wait("1.0.1 installs", lambda: version_of(INSTALL / PROGRAM) == "1.0.1", 180)
         wait("the new version reopens", lambda: [p for p in running() if p != first], 90)
-        print("ok   1.0.0 updated itself to 1.0.1 with no clicks, and reopened")
+        print("ok   one press updated 1.0.0 to 1.0.1 silently, and the new version reopened")
     finally:
         if server:
             server.shutdown()

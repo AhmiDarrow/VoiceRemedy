@@ -135,8 +135,6 @@ pub struct State {
     pub finder_live: Signal<Option<f64>>,
     pub finder_note: Signal<Option<i32>>,
     pub finder_error: Signal<String>,
-    /// Updates install without asking.
-    pub auto_update: Signal<bool>,
     /// The typeface's id in `look::FONTS`.
     pub font: Signal<String>,
     /// A song is being opened or analysed, or one is loaded in the open importer.
@@ -192,7 +190,6 @@ impl Session {
             finder_live: sig(None),
             finder_note: sig(None),
             finder_error: sig(String::new()),
-            auto_update: sig(prefs.auto_update),
             font: sig(prefs.font.clone()),
             importing: sig(false),
         };
@@ -871,7 +868,6 @@ impl Session {
             mode: self.s.mode.get(),
             lesson_id: Some(self.s.lesson.with(|l| l.id.clone())),
             locale: Some(crate::i18n::LOCALES[self.s.locale.get()].0.to_owned()),
-            auto_update: self.s.auto_update.get(),
             font: self.s.font.get(),
         };
         if self.store.save_preferences(&prefs).is_err() {
