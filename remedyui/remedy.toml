@@ -16,6 +16,7 @@ relaunch_after_update = true
 
 [windows.replaces]
 uninstall_key = "VoiceRemedy"
+start_menu_folder = "VoiceRemedy"
 files = ["voice-remedy.exe", "uninstall.exe"]
 registry = ['Software\Ahmi Darrow\VoiceRemedy']
 
