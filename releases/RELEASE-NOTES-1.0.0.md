@@ -21,6 +21,8 @@ VoiceRemedy 1.0.0 is the offline singing coach rebuilt as a native app, for Wind
 
 The Windows installer is not code-signed, so Windows may warn you the first time. The Android / Fire APK is signed with the dedicated release key for personal sideloading. It is not a Play Store or Amazon Appstore build.
 
+Built with RemedyUI at commit 58c1741e (AhmiDarrow/RemedyUI main).
+
 The app measures pitch, not overall vocal technique or vocal health.
 
 "Hope this helps" - Ahmi
