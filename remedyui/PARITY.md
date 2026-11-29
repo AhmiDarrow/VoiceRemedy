@@ -15,7 +15,7 @@ A row reading "match; fixed (…)" kept its behaviour and had its look fixed: it
 Pictures: `tools/capture-old.mjs` drives the shipped web build in headless Edge;
 `tests/app.rs` (`parity_pictures`) drives the port headless. Both write
 `vr-old-<state>-<width>.png` / `vr-new-<state>-<width>.png` at 900x880 and 390x800 into
-`APP_SHOTS` (the hub's `Z:/remedyapps/shots`).
+`APP_SHOTS` (a folder of your choice).
 
 ## Page frame
 
@@ -242,8 +242,8 @@ Pictures: `tools/capture-old.mjs` drives the shipped web build in headless Edge;
 
 - The breathing animation was not watched running; the pictures are still frames, and
   reduced motion is honoured in the painter by construction (`cx.reduced_motion`).
-- Real microphone input and audible playback were not used (no sound was played on the hub);
+- Real microphone input and audible playback were not used (no sound was played on the test machine);
   decoding with the platform's decoders was (WAV and MP3, `platform_audio_decodes_real_files`).
 - The self-update end to end (`pack/e2e_update.py`) and Android's installer hand-off were not
   run: they install software and need the packager and minisign; the release key was never used.
-- Phones: only 390 and 360 px windows on the hub, not a real Android device.
+- Phones: only 390 and 360 px test windows, not a real Android device.
