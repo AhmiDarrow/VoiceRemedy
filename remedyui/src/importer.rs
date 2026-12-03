@@ -26,7 +26,7 @@ pub struct Importer {
     tr: Tr,
     audio: Rc<RefCell<Option<Arc<SongAudio>>>>,
     job: Rc<RefCell<Option<BackgroundJob>>>,
-    /// Counts analyses, so a time limit only ends the one it was set for.
+    /// Identifies the current import or analysis, including its completion and timeout.
     ticket: Rc<std::cell::Cell<u64>>,
     /// The loaded recording's length in seconds; 0 while there is none.
     seconds: Signal<f64>,
@@ -75,11 +75,27 @@ impl Importer {
     }
 
     pub fn cancel(&self) {
+        self.advance_ticket();
         if let Some(job) = self.job.borrow_mut().take() {
             job.cancel();
         }
         self.busy.set(false);
         self.x.stop_hearing();
+    }
+
+    fn advance_ticket(&self) -> u64 {
+        let ticket = self.ticket.get().wrapping_add(1);
+        self.ticket.set(ticket);
+        ticket
+    }
+
+    fn complete(&self, ticket: u64) -> bool {
+        if self.ticket.get() != ticket {
+            return false;
+        }
+        self.advance_ticket();
+        self.job.borrow_mut().take();
+        true
     }
 
     fn clear_estimate(&self) {
@@ -116,32 +132,42 @@ impl Importer {
     }
 
     pub fn load(&self, path: std::path::PathBuf) {
-        self.clear_song();
-        let Some(host) = self.x.host.clone() else {
-            self.error.set("This audio format could not be opened. Try a WAV or MP3 file.".into());
-            return;
-        };
-        self.busy.set(true);
+        let start = batch(|| {
+            self.clear_song();
+            let Some(host) = self.x.host.clone() else {
+                self.error.set("This audio format could not be opened. Try a WAV or MP3 file.".into());
+                return None;
+            };
+            let ticket = self.advance_ticket();
+            self.busy.set(true);
+            Some((host, ticket))
+        });
+        let Some((host, ticket)) = start else { return };
         let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let me = self.clone();
         let job = self.x.app.background_cancellable(
             move |cancelled| audio::load_song(&host, &path, &|| cancelled.is_cancelled()),
             move |loaded| {
-                me.busy.set(false);
-                match loaded {
-                    Ok(audio) => {
-                        let seconds = audio.seconds();
-                        *me.audio.borrow_mut() = Some(Arc::new(audio));
-                        batch(|| {
-                            me.title.set(name);
-                            me.start.set(0.0);
-                            me.span.set(seconds.min(8.0));
-                            me.length.set(seconds.min(8.0));
-                            me.seconds.set(seconds);
-                        });
-                    }
-                    Err(message) => me.error.set(message),
+                if !me.complete(ticket) {
+                    return;
                 }
+                batch(|| {
+                    me.busy.set(false);
+                    match loaded {
+                        Ok(audio) => {
+                            let seconds = audio.seconds();
+                            *me.audio.borrow_mut() = Some(Arc::new(audio));
+                            batch(|| {
+                                me.title.set(name);
+                                me.start.set(0.0);
+                                me.span.set(seconds.min(8.0));
+                                me.length.set(seconds.min(8.0));
+                                me.seconds.set(seconds);
+                            });
+                        }
+                        Err(message) => me.error.set(message),
+                    }
+                });
             },
         );
         *self.job.borrow_mut() = Some(job);
@@ -187,35 +213,43 @@ impl Importer {
 
     fn analyse(&self) {
         let Some(section) = self.section() else { return };
-        self.clear_estimate();
-        self.busy.set(true);
+        let ticket = batch(|| {
+            self.cancel();
+            self.clear_estimate();
+            self.busy.set(true);
+            self.advance_ticket()
+        });
         let me = self.clone();
         let job = self.x.app.background(
             move || song::estimate_melody(&section, SONG_RATE),
             move |estimate| {
-                me.busy.set(false);
-                match estimate {
-                    Err(message) => me.error.set(message.into()),
-                    Ok(e) if e.notes.len() > MAX_NOTES => {
-                        me.estimated.set(true);
-                        me.error.set("There are too many note changes. Choose a shorter or clearer section.".into());
-                    }
-                    Ok(e) => {
-                        if e.notes.is_empty() || e.clarity < 0.3 {
-                            me.error.set("The melody is not clear enough. Try a section with one clear singing voice, or add the notes yourself.".into());
-                        }
-                        batch(|| {
-                            me.estimated.set(true);
-                            me.notes.set(e.notes);
-                        });
-                    }
+                if !me.complete(ticket) {
+                    return;
                 }
+                batch(|| {
+                    me.busy.set(false);
+                    match estimate {
+                        Err(message) => me.error.set(message.into()),
+                        Ok(e) if e.notes.len() > MAX_NOTES => {
+                            me.estimated.set(true);
+                            me.error.set("There are too many note changes. Choose a shorter or clearer section.".into());
+                        }
+                        Ok(e) => {
+                            if e.notes.is_empty() || e.clarity < 0.3 {
+                                me.error.set("The melody is not clear enough. Try a section with one clear singing voice, or add the notes yourself.".into());
+                            }
+                            batch(|| {
+                                me.estimated.set(true);
+                                me.notes.set(e.notes);
+                            });
+                        }
+                    }
+                });
             },
         );
         *self.job.borrow_mut() = Some(job);
         // As the shipped app's worker did, give up after 30 seconds.
-        self.ticket.set(self.ticket.get() + 1);
-        let (me, ticket) = (self.clone(), self.ticket.get());
+        let me = self.clone();
         self.x.ui.after(std::time::Duration::from_secs(30), move || {
             if me.ticket.get() == ticket && untrack(|| me.busy.get()) {
                 me.cancel();

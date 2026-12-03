@@ -42,12 +42,20 @@ pub struct Updates {
     release: RefCell<Option<Release>>,
     downloaded: RefCell<Option<PathBuf>>,
     failures: Cell<u32>,
+    check_mode: Cell<Option<CheckMode>>,
     /// `--install-update`: press Update once the check finds the release.
     asked: Cell<bool>,
     /// Tests: another feed and key in place of the built-in ones.
     pub custom: RefCell<Option<UpdateConfig>>,
     /// Tests: what runs a verified download in place of Setup (or Android's installer).
     pub installer: RefCell<Option<Installer>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CheckMode {
+    Quiet,
+    Visible,
+    IgnoreResult,
 }
 
 /// Runs a verified download in place of the real install (tests).
@@ -60,6 +68,7 @@ impl Updates {
             release: RefCell::default(),
             downloaded: RefCell::default(),
             failures: Cell::new(0),
+            check_mode: Cell::new(None),
             asked: Cell::new(false),
             custom: RefCell::default(),
             installer: RefCell::default(),
@@ -162,6 +171,17 @@ fn check(x: &Rc<Session>, by_hand: bool) {
         }
         return;
     }
+    let mode = if by_hand { CheckMode::Visible } else { CheckMode::Quiet };
+    if let Some(check) = x.updates.check_mode.get() {
+        if by_hand && check == CheckMode::Quiet {
+            x.updates.check_mode.set(Some(CheckMode::Visible));
+            x.updates.state.set(UpdateState::Checking);
+        } else if !by_hand {
+            schedule(x, EVERY);
+        }
+        return;
+    }
+    x.updates.check_mode.set(Some(mode));
     // An automatic check says nothing until it finds something.
     if by_hand {
         x.updates.state.set(UpdateState::Checking);
@@ -171,6 +191,14 @@ fn check(x: &Rc<Session>, by_hand: bool) {
         move || up::check(&config),
         move |found| {
             let x = done;
+            let mode = x.updates.check_mode.take();
+            if mode == Some(CheckMode::IgnoreResult) {
+                if !by_hand {
+                    schedule(&x, EVERY);
+                }
+                return;
+            }
+            let visible = mode == Some(CheckMode::Visible);
             let failures = match found {
                 Ok(Some(release)) => {
                     *x.updates.release.borrow_mut() = Some(release.clone());
@@ -181,14 +209,18 @@ fn check(x: &Rc<Session>, by_hand: bool) {
                     0
                 }
                 Ok(None) => {
-                    x.updates.state.set(if by_hand { UpdateState::UpToDate } else { UpdateState::Idle });
-                    if by_hand {
+                    x.updates.state.set(if visible { UpdateState::UpToDate } else { UpdateState::Idle });
+                    if visible {
                         dismiss_later(&x);
                     }
                     0
                 }
                 Err(e) => {
-                    x.updates.state.set(if by_hand { UpdateState::Failed(e.to_string()) } else { UpdateState::Idle });
+                    x.updates.state.set(if visible {
+                        UpdateState::Failed(e.to_string())
+                    } else {
+                        UpdateState::Idle
+                    });
                     x.updates.failures.get() + 1
                 }
             };
@@ -259,6 +291,9 @@ pub fn can_update(x: &Session, state: &UpdateState) -> bool {
 /// Downloads and verifies the release found; it installs once nothing would be cut off.
 fn download(x: &Rc<Session>) {
     let (Some(release), Some(config)) = (x.updates.release.borrow().clone(), config_of(x)) else { return };
+    if x.updates.check_mode.get().is_some() {
+        x.updates.check_mode.set(Some(CheckMode::IgnoreResult));
+    }
     x.updates.state.set(UpdateState::Downloading(None));
     let state = x.updates.state;
     let waker = remedy_ui::reactive::waker().ok();
