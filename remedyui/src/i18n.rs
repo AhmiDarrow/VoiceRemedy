@@ -45,9 +45,17 @@ static CATALOGS: LazyLock<[HashMap<String, String>; 11]> = LazyLock::new(|| {
     ]
 });
 
-/// The port's own words (the updater), kept apart from the shipped app's catalogs.
+/// The port's own words (the updater and the teaching added since), kept apart from the
+/// shipped app's catalogs.
 static OWN: LazyLock<HashMap<String, HashMap<String, String>>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../data/update-i18n.json")).expect("built-in catalog (checked by tests)")
+    let read = |text: &str| -> HashMap<String, HashMap<String, String>> {
+        serde_json::from_str(text).expect("built-in catalog (checked by tests)")
+    };
+    let mut own = read(include_str!("../data/update-i18n.json"));
+    for (locale, words) in read(include_str!("../data/teach-i18n.json")) {
+        own.entry(locale).or_default().extend(words);
+    }
+    own
 });
 
 pub fn index_of(id: &str) -> Option<usize> {
@@ -175,6 +183,15 @@ impl Tr {
     /// A lesson as shown in the chosen language.
     pub fn lesson(self, lesson: &Lesson) -> Lesson {
         let mut out = lesson.clone();
+        if let Some(parent) = &lesson.drill_of {
+            // A drill is described the same way in every language; it names its tune.
+            let tune = crate::data::lesson(parent).map_or_else(|| lesson.title.clone(), |l| self.lesson(l).title);
+            out.title = self.t("drill.title");
+            out.label = self.fill("drill.label", &[("title", &tune)]);
+            out.description = self.t("drill.description");
+            out.tip = self.t("drill.tip");
+            return out;
+        }
         if self.locale() == 0 {
             return out;
         }

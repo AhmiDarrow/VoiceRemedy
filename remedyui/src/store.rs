@@ -25,6 +25,8 @@ pub struct Preferences {
     // An older `autoUpdate` (the removed "Install updates automatically") is ignored on read.
     /// The typeface's id in `look::FONTS` (empty: the default).
     pub font: String,
+    /// Keep the last round's sound in memory so it can be played back. Never written to disk.
+    pub keep_take: bool,
 }
 
 impl Default for Preferences {
@@ -38,6 +40,7 @@ impl Default for Preferences {
             lesson_id: None,
             locale: None,
             font: String::new(),
+            keep_take: true,
         }
     }
 }

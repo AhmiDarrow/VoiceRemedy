@@ -41,11 +41,19 @@ pub struct Lesson {
     pub bpm: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phrase_breaks: Option<Vec<usize>>,
+    /// The lesson this short drill was cut from (`coaching::drill`); drills are never saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drill_of: Option<String>,
 }
 
 impl Lesson {
     pub fn imported(&self) -> bool {
         self.coach_key.as_deref() == Some("imported")
+    }
+    /// More than one pitch: something to remember, to drill and to sing from memory. The
+    /// one-note lessons and the one-pitch patterns (pulse, vowels) are not.
+    pub fn is_tune(&self) -> bool {
+        self.intervals.iter().any(|i| Some(i) != self.intervals.first())
     }
     /// The name of the spoken clip that introduces this lesson.
     pub fn voice_key(&self) -> &str {

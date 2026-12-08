@@ -2,8 +2,8 @@
 //! microphone as pitch readings) and reading the person's audio file. All of it goes through
 //! the engine's [`MediaHost`], so tests can supply their own.
 
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 
 use remedy_ui::playback::{
@@ -113,10 +113,85 @@ fn note(out: &mut [f32], midi: f64, seconds: f64, peak: f64, attack: f64, triang
     }
 }
 
-/// One reference note of a practice turn (also the chime before singing).
+/// The chime before a singing turn.
 pub fn reference(midi: f64, seconds: f64) -> Vec<f32> {
     let mut out = vec![0.0; (seconds * f64::from(RATE)) as usize];
     note(&mut out, midi, seconds, 0.1, 0.035, true);
+    out
+}
+
+/// A note with a voice's shape added to `out`: harmonics under the formants of an open "ah",
+/// a soft start and a held level. People match a voice-like sound more closely than a plain
+/// or fading tone (TEACHING-EVIDENCE.md), so this is what the coach sings to be copied.
+fn voiced(out: &mut [f32], midi: f64, seconds: f64, peak: f64) {
+    let rate = f64::from(RATE);
+    let hz = frequency(midi);
+    // About 700, 1100 and 2600 Hz: (centre, width, strength).
+    let formants = [(700.0, 130.0, 1.0), (1100.0, 150.0, 0.5), (2600.0, 200.0, 0.18)];
+    let shape = |f: f64| 0.06 + formants.iter().map(|(c, w, a)| a / (1.0 + ((f - c) / w).powi(2))).sum::<f64>();
+    let parts: Vec<(f64, f64)> = (1u32..)
+        .map(f64::from)
+        .take_while(|k| k * hz < 5_000.0)
+        .map(|k| (k, shape(k * hz) / k))
+        .collect();
+    let scale = peak / parts.iter().map(|p| p.1).sum::<f64>().max(1e-9);
+    // One cycle worked out once and read back, so a long or low note costs no more per sample
+    // than a plain tone (this runs between frames, and on phones).
+    const CYCLE: usize = 2048;
+    let cycle: Vec<f32> = (0..CYCLE)
+        .map(|i| {
+            let turn = i as f64 / CYCLE as f64 * std::f64::consts::TAU;
+            (parts.iter().map(|(k, a)| a * (k * turn).sin()).sum::<f64>() * scale) as f32
+        })
+        .collect();
+    let (rise, fall) = (0.06f64.min(seconds / 4.0), 0.08f64.min(seconds / 4.0));
+    for (i, v) in out.iter_mut().enumerate().take((seconds * rate) as usize) {
+        let t = i as f64 / rate;
+        let level = (t / rise).min(1.0).min(((seconds - t) / fall).max(0.0));
+        // A raised cosine at each end, so the note neither clicks nor fades while it is heard.
+        let level = (1.0 - (level * std::f64::consts::PI).cos()) / 2.0;
+        let place = (t * hz).fract() * CYCLE as f64;
+        let (at, part) = (place as usize % CYCLE, place.fract() as f32);
+        let wave = cycle[at] + (cycle[(at + 1) % CYCLE] - cycle[at]) * part;
+        *v += wave * level as f32;
+    }
+}
+
+/// One note for the person to copy.
+pub fn sung(midi: f64, seconds: f64) -> Vec<f32> {
+    let mut out = vec![0.0; (seconds * f64::from(RATE)) as usize];
+    voiced(&mut out, midi, seconds, 0.16);
+    out
+}
+
+/// The singing turns of a round, each with the note it was meant to be sounding quietly under
+/// it, so the person hears where their voice sat against the tune. `turns` are (start, end)
+/// in seconds of `take` and the note.
+pub fn take_review(take: &[f32], turns: &[(f64, f64, i32)]) -> Vec<f32> {
+    let rate = f64::from(RATE);
+    let cut = |start: f64, end: f64| {
+        let from = ((start * rate) as usize).min(take.len());
+        &take[from..((end * rate) as usize).clamp(from, take.len())]
+    };
+    let loudest = turns.iter().flat_map(|t| cut(t.0, t.1)).fold(0f32, |m, v| m.max(v.abs()));
+    let gain = if loudest > 0.0 { (0.5 / loudest).min(8.0) } else { 0.0 };
+    let edge = (0.01 * rate) as usize;
+    let mut out = Vec::new();
+    let mut last_end = None;
+    for &(start, end, midi) in turns {
+        if last_end.is_some_and(|e: f64| start - e > 0.01) {
+            out.resize(out.len() + (0.15 * rate) as usize, 0.0);
+        }
+        last_end = Some(end);
+        let piece = cut(start, end);
+        let from = out.len();
+        out.extend(piece.iter().enumerate().map(|(i, v)| {
+            // A short fade at each cut.
+            let fade = (i.min(piece.len() - 1 - i) as f32 / edge as f32).min(1.0);
+            v * gain * fade
+        }));
+        voiced(&mut out[from..], f64::from(midi), piece.len() as f64 / rate, 0.05);
+    }
     out
 }
 
@@ -132,43 +207,67 @@ pub fn melody(midis: &[i32], beats: Option<&[f64]>, bpm: Option<f64>, breaks: &[
     let mut at = 0.0;
     for (i, (&midi, &duration)) in midis.iter().zip(&lengths).enumerate() {
         let from = (at * rate) as usize;
-        note(&mut out[from..], f64::from(midi), duration - 0.04, 0.18, 0.04, false);
+        voiced(&mut out[from..], f64::from(midi), duration - 0.04, 0.18);
         at += duration + pause(i);
     }
     out
 }
 
-/// The microphone, giving a pitch reading about every 90 ms.
+/// The microphone, giving a pitch reading every 30 ms. Every third one is `scored`, which
+/// keeps scoring at the 90 ms the thresholds were set for; the rest only make the display smooth.
 pub struct Listener {
     mic: Microphone,
     readings: Receiver<Pitch>,
+    /// What was heard, when the person lets the last round be kept for playing back. In
+    /// memory only.
+    take: Option<Arc<Mutex<Vec<f32>>>>,
     /// It has been listening, so a failure now means the device went away.
     heard: std::cell::Cell<bool>,
 }
 
 impl Listener {
-    pub fn open(host: &Host) -> Listener {
+    pub fn open(host: &Host, keep: bool) -> Listener {
         let (send, readings) = channel();
         let factor = analysis_factor(RATE);
         let window = 2048 * factor;
-        let every = RATE as usize * 9 / 100;
+        let every = RATE as usize * 3 / 100;
         let mut held: Vec<f32> = Vec::new();
         let mut since = 0;
+        let mut count = 0u32;
+        let take = keep.then(|| Arc::new(Mutex::new(Vec::new())));
+        let kept = take.clone();
         let mic = Microphone::open(host.clone(), MicrophoneOptions::default(), move |samples| {
+            if let Some(kept) = &kept
+                && let Ok(mut kept) = kept.lock()
+            {
+                kept.extend_from_slice(samples);
+            }
             for &s in samples {
                 held.push(s);
                 since += 1;
                 if since >= every && held.len() >= window {
                     since = 0;
                     let frame = decimate(&held[held.len() - window..], factor);
-                    let _ = send.send(detect_pitch(&frame, f64::from(RATE) / factor as f64));
+                    let scored = count.is_multiple_of(3);
+                    count = count.wrapping_add(1);
+                    let _ = send.send(Pitch { scored, ..detect_pitch(&frame, f64::from(RATE) / factor as f64) });
                 }
             }
             if held.len() > window * 2 {
                 held.drain(..held.len() - window);
             }
         });
-        Listener { mic, readings, heard: std::cell::Cell::new(false) }
+        Listener { mic, readings, take, heard: std::cell::Cell::new(false) }
+    }
+
+    /// How many samples have been kept so far.
+    pub fn kept(&self) -> usize {
+        self.take.as_ref().and_then(|t| t.lock().ok().map(|t| t.len())).unwrap_or(0)
+    }
+
+    /// What was kept, handed over.
+    pub fn take(&self) -> Vec<f32> {
+        self.take.as_ref().and_then(|t| t.lock().ok().map(|mut t| std::mem::take(&mut *t))).unwrap_or_default()
     }
 
     pub fn is_listening(&self) -> bool {

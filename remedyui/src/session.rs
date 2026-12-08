@@ -38,6 +38,7 @@ pub enum Panel {
     Songbook,
     Importer,
     Finder,
+    Progress,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -59,6 +60,10 @@ pub enum Finder {
 /// How the last change of starting note is explained.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Placement {
+    /// Put in the middle of the notes the person sings well.
+    Fitted,
+    /// Moved to the key the person sang the tune in.
+    Key,
     Moved { lower: bool },
     Hum { note: String, exact: bool, nearest: String },
 }
@@ -79,6 +84,9 @@ struct Practice {
     mode: Mode,
     gentle: bool,
     spoken: bool,
+    recall: bool,
+    /// How much of the kept sound came before the round's clock started.
+    take_from: usize,
     plan: Vec<Phase>,
     listener: Option<Listener>,
     started: Option<Instant>,
@@ -139,6 +147,13 @@ pub struct State {
     pub font: Signal<String>,
     /// A song is being opened or analysed, or one is loaded in the open importer.
     pub importing: Signal<bool>,
+    /// The next round is sung from memory: only the first note is played and no hints show.
+    pub recall: Signal<bool>,
+    /// That round is the day's look back at an earlier tune.
+    pub review: Signal<bool>,
+    /// The last round's sound is kept (in memory) so it can be played back.
+    pub keep: Signal<bool>,
+    pub has_take: Signal<bool>,
 }
 
 pub struct Session {
@@ -150,25 +165,45 @@ pub struct Session {
     pub updates: crate::update::Updates,
     live: RefCell<Live>,
     generation: Cell<u64>,
+    /// Where to go back to after a drill or the day's look back, innermost last.
+    resume: RefCell<Vec<(Lesson, Mode, i32)>>,
+    /// The day's look back is under way: one good round of its tune leads back.
+    looking_back: Cell<bool>,
+    /// The last round's singing turns over their notes, ready to play. Never saved.
+    take: RefCell<Option<Vec<f32>>>,
+}
+
+fn now_seconds() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 impl Session {
     pub fn new(app: App, ui: Ui, store: Store, host: Option<Host>, locale: usize, prefs: &Preferences) -> Rc<Self> {
         let history = store.results();
         let songs = store.songs();
-        let lesson = prefs
+        let saved = prefs
             .lesson_id
             .as_deref()
             .and_then(|id| data::lesson(id).or_else(|| songs.iter().find(|l| l.id == id)))
             .unwrap_or_else(|| coaching::recommended_lesson(&history))
             .clone();
+        // A new day starts by singing an earlier tune from memory, then goes on where it was.
+        let review = coaching::review_due(&history, &coaching::iso_date(now_seconds()));
+        let mut resume = Vec::new();
+        let (lesson, mode) = match review {
+            Some(due) => {
+                resume.push((saved, prefs.mode, prefs.base));
+                (due.clone(), Mode::Phrase)
+            }
+            None => (saved, prefs.mode),
+        };
         let (min, max) = starting_bounds(&lesson.intervals);
         let s = State {
             base: sig(prefs.base.clamp(min, max.max(min))),
             voice: sig(prefs.voice),
             gentle: sig(prefs.gentle),
             hints: sig(prefs.live_hints),
-            mode: sig(prefs.mode),
+            mode: sig(mode),
             locale: sig(locale),
             lesson: sig(lesson),
             songs: sig(songs),
@@ -192,9 +227,34 @@ impl Session {
             finder_error: sig(String::new()),
             font: sig(prefs.font.clone()),
             importing: sig(false),
+            recall: sig(review.is_some()),
+            review: sig(review.is_some()),
+            keep: sig(prefs.keep_take),
+            has_take: sig(false),
         };
         let updates = crate::update::Updates::new();
-        Rc::new(Session { app, ui, s, store, host, updates, live: RefCell::default(), generation: Cell::new(0) })
+        Rc::new(Session {
+            app,
+            ui,
+            s,
+            store,
+            host,
+            updates,
+            live: RefCell::default(),
+            generation: Cell::new(0),
+            resume: RefCell::new(resume),
+            looking_back: Cell::new(review.is_some()),
+            take: RefCell::default(),
+        })
+    }
+
+    /// The spoken clip (and its text) that introduces the next round. Tracked.
+    pub fn intro_key(&self) -> String {
+        if self.s.recall.get() {
+            if self.s.review.get() { "review" } else { "recall" }.to_owned()
+        } else {
+            self.s.lesson.with(|l| l.voice_key().to_owned())
+        }
     }
 
     pub fn finding(&self) -> bool {
@@ -284,6 +344,21 @@ impl Session {
         let voice = self.live.borrow_mut().voice.take();
         drop(voice);
         self.s.speaking.set(false);
+        self.s.hearing.set(false);
+    }
+
+    pub fn drop_take(&self) {
+        self.take.borrow_mut().take();
+        self.s.has_take.set(false);
+    }
+
+    /// Plays the last round back: the person's singing turns, each over its note.
+    pub fn hear_take(self: &Rc<Self>) {
+        let Some(take) = self.take.borrow().clone() else { return };
+        self.stop_voice();
+        if let Err(message) = self.hear(take) {
+            self.s.error.set(message);
+        }
     }
 
     pub fn begin(self: &Rc<Self>) {
@@ -291,6 +366,7 @@ impl Session {
             return;
         }
         self.silence();
+        self.drop_take();
         let voice = untracked(self.s.voice);
         batch(|| {
             self.s.panel.set(Panel::None);
@@ -300,7 +376,7 @@ impl Session {
             self.s.speaking.set(voice);
         });
         if voice {
-            let key = self.s.lesson.with(|l| l.voice_key().to_owned());
+            let key = remedy_ui::reactive::untrack(|| self.intro_key());
             if let Err(message) = self.say(audio::clip(&key), After::Teach) {
                 // Carry on with the written instructions.
                 batch(|| {
@@ -326,7 +402,7 @@ impl Session {
     pub fn plan(&self) -> Vec<Phase> {
         let cue = self.s.voice.get().then_some(2.5);
         self.s.lesson.with(|l| {
-            coaching::make_plan(l, self.s.base.get(), self.s.mode.get(), self.s.gentle.get(), cue)
+            coaching::make_plan(l, self.s.base.get(), self.s.mode.get(), self.s.gentle.get(), cue, self.s.recall.get())
         })
     }
 
@@ -338,6 +414,8 @@ impl Session {
             mode: self.s.mode.get(),
             gentle: self.s.gentle.get(),
             spoken: self.s.voice.get(),
+            recall: self.s.recall.get(),
+            take_from: 0,
             plan: self.plan(),
             listener: None,
             started: None,
@@ -364,7 +442,7 @@ impl Session {
                 me.fail(NO_MICROPHONE.into());
                 return;
             };
-            let listener = Listener::open(host);
+            let listener = Listener::open(host, untracked(me.s.keep));
             if let Some(p) = me.live.borrow_mut().practice.as_mut() {
                 p.listener = Some(listener);
             }
@@ -453,6 +531,7 @@ impl Session {
                 let now = Instant::now();
                 p.started = Some(now);
                 p.last_tick = now;
+                p.take_from = listener.kept();
                 self.s.mic.set(MicStatus::Listening);
                 now
             }
@@ -473,12 +552,18 @@ impl Session {
             let eligible = coaching::can_measure(current.map(|c| c.1), seconds)
                 && p.cue.is_none()
                 && seconds >= p.cue_ended + 0.25
+                && reading.scored
                 && reading.clarity >= 0.84;
             // A frame counts only once per analysis interval, even when readings bunch up.
             if let (true, Some(cents), Some((_, phase))) = (eligible, cents, current)
                 && seconds - p.last_sample >= 0.075
             {
-                p.values.push(Sample { cents, midi: midi_number(reading.hz), step: phase.step });
+                p.values.push(Sample {
+                    cents,
+                    midi: midi_number(reading.hz),
+                    step: phase.step,
+                    at: seconds - phase.start,
+                });
                 p.last_sample = seconds;
             }
         }
@@ -512,7 +597,7 @@ impl Session {
                 Some(audio::reference(84.0, 0.1))
             } else if phase.kind == Kind::Listen {
                 let length = (phase.end - seconds - 0.08).max(0.1);
-                Some(audio::reference(f64::from(phase.midi), length))
+                Some(audio::sung(f64::from(phase.midi), length))
             } else {
                 None
             };
@@ -535,10 +620,24 @@ impl Session {
     fn finish(self: &Rc<Self>, seconds: f64) {
         let Some(p) = self.live.borrow_mut().practice.take() else { return };
         let seconds = seconds.min(p.plan.last().map_or(0.0, |q| q.end));
-        let result =
+        let mut result =
             coaching::summarize_round(&p.lesson, p.base, p.mode, p.gentle, &p.plan, seconds, &p.values);
+        result.recall = p.recall;
+        result.date = Some(coaching::iso_date(now_seconds()));
+        let take = p.listener.as_ref().map(Listener::take).filter(|t| !t.is_empty()).map(|take| {
+            let from = p.take_from as f64 / f64::from(audio::RATE);
+            let turns: Vec<(f64, f64, i32)> = p
+                .plan
+                .iter()
+                .filter(|q| q.kind == Kind::Sing && q.start < seconds)
+                .map(|q| (from + q.start, from + q.end.min(seconds), q.midi))
+                .collect();
+            audio::take_review(&take, &turns)
+        });
         drop(p);
         self.silence();
+        self.s.has_take.set(take.as_ref().is_some_and(|t| !t.is_empty()));
+        *self.take.borrow_mut() = take.filter(|t| !t.is_empty());
         self.complete(result);
     }
 
@@ -547,6 +646,7 @@ impl Session {
         batch(|| {
             self.s.result.set(Some(result.clone()));
             self.s.stage.set(Stage::Feedback);
+            self.s.review.set(false);
         });
         if result.samples >= MIN_SAMPLES {
             self.s.history.update(|h| {
@@ -638,6 +738,20 @@ impl Session {
         self.s.base.set(wanted.clamp(min, max.max(min)));
     }
 
+    /// Puts a tune without a key of its own in the middle of the notes the person has sung
+    /// well, as a teacher picks the key for the singer, and says so when that moves it.
+    fn fit_to_voice(&self) {
+        if self.s.lesson.with(|l| l.suggested_base.is_some()) {
+            return;
+        }
+        let Some(range) = self.s.history.with(|h| coaching::sung_range(h)) else { return };
+        let base = self.s.lesson.with(|l| coaching::fit_to_range(&l.intervals, range));
+        if base != untracked(self.s.base) {
+            self.s.base.set(base);
+            self.s.placement.set(Some(Placement::Fitted));
+        }
+    }
+
     fn set_lesson(&self, lesson: Lesson, mode: Mode) {
         batch(|| {
             self.s.lesson.set(lesson);
@@ -649,13 +763,19 @@ impl Session {
     pub fn choose(&self, next: &Lesson) {
         self.stop();
         let mode = if next.whole_song { Mode::Phrase } else { Mode::Echo };
+        self.resume.borrow_mut().clear();
+        self.looking_back.set(false);
+        self.drop_take();
         batch(|| {
             self.s.placement.set(None);
             self.s.panel.set(Panel::None);
+            self.s.recall.set(false);
+            self.s.review.set(false);
             if let Some(base) = next.suggested_base {
                 self.s.base.set(base);
             }
             self.set_lesson(next.clone(), mode);
+            self.fit_to_voice();
             self.s.result.set(None);
             self.s.error.set(String::new());
             self.s.stage.set(Stage::Ready);
@@ -689,9 +809,46 @@ impl Session {
         }
         let lesson = untracked(self.s.lesson);
         let mode = untracked(self.s.mode);
+        let recall = untracked(self.s.recall);
         let great = key == "great";
-        if great && mode == Mode::Echo && lesson.intervals.len() > 1 {
+        let drilling = lesson.drill_of.is_some();
+        let tune = lesson.is_tune();
+        self.s.recall.set(false);
+        // A drill sung well leads back to its tune, and so does a tune sung well from memory
+        // or, on the day's look back, sung well at all: the look back is one good round, not
+        // the lesson over again.
+        let looking_back = !drilling && self.looking_back.get();
+        let back = if great && (drilling || recall || looking_back) { self.resume.borrow_mut().pop() } else { None };
+        // The two notes that need care, when the round calls for a drill and the tune has one.
+        let drill = (!drilling && (key == "note" || key == "leaps"))
+            .then(|| match key {
+                "note" => coaching::trouble_note(&result),
+                _ => Some(coaching::widest_leap(&lesson.intervals) + 1),
+            })
+            .flatten()
+            .and_then(|step| coaching::drill_for(&lesson, step));
+        if let Some((parent, parent_mode, base)) = back {
+            if !drilling {
+                self.looking_back.set(false);
+            }
+            self.set_lesson(parent, parent_mode);
+            self.fit_base(base);
+        } else if let (true, Some(shift)) = (key == "key", coaching::key_shift(&result)) {
+            // The right tune in another key: the tune goes to the singer, as far as it can.
+            let before = untracked(self.s.base);
+            self.fit_base(before + shift);
+            if untracked(self.s.base) != before {
+                self.s.placement.set(Some(Placement::Key));
+            }
+        } else if let Some(drill) = drill {
+            // Part before whole, then back to the tune.
+            self.resume.borrow_mut().push((lesson.clone(), mode, untracked(self.s.base)));
+            self.set_lesson(drill, Mode::Echo);
+        } else if great && mode == Mode::Echo && lesson.intervals.len() > 1 && !recall {
             self.s.mode.set(Mode::Phrase);
+        } else if great && tune && !recall && !drilling {
+            // Sung well right after hearing it: now from memory, which is what shows it stayed.
+            self.s.recall.set(true);
         } else if great && lesson.whole_song {
             self.s.panel.set(Panel::Songbook);
             return;
@@ -704,6 +861,7 @@ impl Session {
             let next = all[next.min(all.len() - 1)].clone();
             let mode = if next.whole_song { Mode::Phrase } else { Mode::Echo };
             self.set_lesson(next, mode);
+            self.fit_to_voice();
         } else if let (true, Some(song)) = (lesson.whole_song, &lesson.song_id) {
             if let Some(line) = coaching::song_line_to_review(song, &result.notes) {
                 self.set_lesson(line.clone(), Mode::Echo);
@@ -714,7 +872,7 @@ impl Session {
                 self.s.mode.set(Mode::Echo);
                 self.s.gentle.set(true);
             });
-        } else if key == "steady" {
+        } else if key == "steady" || key == "sink" {
             self.s.gentle.set(true);
         }
         batch(|| {
@@ -722,6 +880,21 @@ impl Session {
             self.s.stage.set(Stage::Ready);
         });
         self.begin();
+    }
+
+    /// Leaves a drill for the tune it was cut from, without having to pass it.
+    pub fn leave_drill(&self) {
+        if untracked(self.s.lesson).drill_of.is_none() {
+            return;
+        }
+        let Some((parent, mode, base)) = self.resume.borrow_mut().pop() else { return };
+        self.stop_voice();
+        self.drop_take();
+        batch(|| {
+            self.set_lesson(parent, mode);
+            self.fit_base(base);
+            self.reset_feedback();
+        });
     }
 
     pub fn match_octave(self: &Rc<Self>, base: i32) {
@@ -787,7 +960,7 @@ impl Session {
                 me.s.finder_error.set(NO_MICROPHONE.into());
                 return;
             };
-            let listener = Listener::open(host);
+            let listener = Listener::open(host, false);
             if let Some(find) = me.live.borrow_mut().find.as_mut() {
                 find.listener = Some(listener);
             }
@@ -830,7 +1003,9 @@ impl Session {
         for reading in listener.readings() {
             let note = (reading.hz > 0.0 && reading.clarity >= 0.84).then(|| midi_number(reading.hz));
             self.s.finder_live.set(note);
-            find.values.extend(note);
+            if reading.scored {
+                find.values.extend(note);
+            }
         }
         let elapsed = find.started.map_or(0.0, |s| s.elapsed().as_secs_f64());
         self.s.finder_seconds.set(elapsed.min(5.0));
@@ -860,13 +1035,18 @@ impl Session {
     }
 
     pub fn save_preferences(&self) {
+        // During a drill or a look back, the place kept is the one they lead back to.
+        let place = self.resume.borrow().first().map(|(lesson, mode, base)| (lesson.id.clone(), *mode, *base));
+        let (lesson_id, mode, base) = place
+            .unwrap_or_else(|| (self.s.lesson.with(|l| l.id.clone()), self.s.mode.get(), self.s.base.get()));
         let prefs = Preferences {
             live_hints: self.s.hints.get(),
-            base: self.s.base.get(),
+            base,
             voice: self.s.voice.get(),
             gentle: self.s.gentle.get(),
-            mode: self.s.mode.get(),
-            lesson_id: Some(self.s.lesson.with(|l| l.id.clone())),
+            mode,
+            keep_take: self.s.keep.get(),
+            lesson_id: Some(lesson_id),
             locale: Some(crate::i18n::LOCALES[self.s.locale.get()].0.to_owned()),
             font: self.s.font.get(),
         };

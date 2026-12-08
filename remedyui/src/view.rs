@@ -1,7 +1,8 @@
 //! The one coaching screen. A change of language rebuilds the page; within it, text follows
 //! the session and only the parts whose shape changes are rebuilt.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -22,7 +23,7 @@ use crate::i18n::{LOCALES, Tr};
 use crate::importer::Importer;
 use crate::look;
 use crate::pitch::{midi_number, note_name, octave_number};
-use crate::session::{Finder, MicStatus, Panel, Placement, Session, Stage};
+use crate::session::{Finder, MicStatus, Panel, Placement, Session, Stage, State};
 use crate::song::starting_bounds;
 
 pub const SOURCE_URL: &str = "https://github.com/AhmiDarrow/VoiceRemedy";
@@ -272,7 +273,7 @@ impl Page {
             return tr.t("app.caption.preview");
         }
         match s.stage.get() {
-            Stage::Teaching if s.voice.get() => tr.coach(lesson.voice_key()),
+            Stage::Teaching if s.voice.get() || s.recall.get() => tr.coach(&x.intro_key()),
             Stage::Teaching => tr.fill(
                 "app.caption.voiceoff",
                 &[("description", &shown.description), ("tip", &shown.tip)],
@@ -292,6 +293,7 @@ impl Page {
                     tr.fill("app.caption.turn", &[("sound", sound)])
                 }
                 Some(p) => tr.t(match p.kind {
+                    Kind::Listen if s.recall.get() => "app.caption.recallListen",
                     Kind::Listen => "app.caption.listen",
                     Kind::Settle => "app.caption.settle",
                     Kind::Rest => "app.caption.rest",
@@ -299,6 +301,8 @@ impl Page {
                 }),
                 None => tr.t("app.caption.practice"),
             },
+            // The day's look back says what it is before it starts.
+            Stage::Ready if s.review.get() => tr.coach("review"),
             Stage::Ready => tr.t("app.caption.ready"),
         }
     }
@@ -389,6 +393,8 @@ impl Page {
             })
         };
         let placement = move || match s.placement.get() {
+            Some(Placement::Fitted) => tr.t("app.place.fitted"),
+            Some(Placement::Key) => tr.t("app.place.key"),
             Some(Placement::Moved { lower }) => {
                 let direction = tr.t(if lower { "app.place.lower" } else { "app.place.higher" });
                 tr.fill("app.place.moved", &[("direction", &direction)])
@@ -474,11 +480,20 @@ impl Page {
                     .fill_width()
                     .child(w::icon(ui, Icon::Mic, 18.0).variant("vr_heard"))
                     .child(
-                        label(ui, move || heard(tr, &s.result.get(), s.base.get(), &s.lesson.get().intervals), "vr_heard")
-                            .grow(1.0),
+                        label(
+                            ui,
+                            move || {
+                                s.history.with(|h| heard(tr, &s.result.get(), s.base.get(), &s.lesson.get().intervals, h))
+                            },
+                            "vr_heard",
+                        )
+                        .grow(1.0),
                     ),
                 move || s.stage.get() == Stage::Feedback && s.result.get().is_some(),
             ))
+            .child(visible_when(round_picture(ui, s.result).margin_top(12.0), move || {
+                s.stage.get() == Stage::Feedback && s.result.get().is_some_and(|r| r.samples >= MIN_SAMPLES)
+            }))
             .child(self.lyrics())
             .child(self.actions())
             .child(self.melody_tools())
@@ -488,9 +503,18 @@ impl Page {
     fn topic(&self) -> El {
         let (ui, tr, s) = (&self.ui, self.tr, self.x.s);
         let title = move || tr.lesson(&s.lesson.get()).title;
-        let imported = move || s.lesson.with(|l| l.imported());
+        // An imported section's label says where it starts; a drill's names its tune.
+        let imported = move || s.lesson.with(|l| l.imported() || l.drill_of.is_some());
         let small = move || tr.lesson(&s.lesson.get()).label;
-        let mode = move || tr.t(if s.mode.get() == Mode::Echo { "app.mode.echo" } else { "app.mode.phrase" });
+        let mode = move || {
+            tr.t(if s.recall.get() {
+                "app.mode.recall"
+            } else if s.mode.get() == Mode::Echo {
+                "app.mode.echo"
+            } else {
+                "app.mode.phrase"
+            })
+        };
         w::wrap(ui)
             .gap(8.0)
             .justify(Justify::Center)
@@ -520,6 +544,9 @@ impl Page {
             }
         };
         let hint = move || {
+            if s.recall.get() {
+                return tr.t("app.hint.recall");
+            }
             if !s.hints.get() {
                 return tr.t("app.hint.off");
             }
@@ -557,6 +584,7 @@ impl Page {
         column
             .padding(Insets::all(18.0))
             .child(w::row(ui).justify(Justify::Center).child(voice_bars(ui, s.pitch)))
+            .child(visible_when(pitch_lane(ui, s), move || s.hints.get() && !s.recall.get()))
             .child(w::heading(ui, 3, strong).variant("vr_strong"))
             .child(label(ui, hint, "vr_hint"))
             .child(label(ui, left, "vr_time").padding(Insets { top: 9.0, ..Insets::ZERO }))
@@ -597,10 +625,11 @@ impl Page {
             let result = s.result.get().map(|r| {
                 (coaching::assessment(&r), s.lesson.with(|l| coaching::octave_adjustment(&r, &l.intervals)))
             });
-            (s.stage.get(), teaching_silent, s.speaking.get(), s.previewing.get(), x.active(), result)
+            let drilling = s.lesson.with(|l| l.drill_of.is_some());
+            (s.stage.get(), teaching_silent, s.speaking.get(), s.previewing.get(), x.active(), result, s.has_take.get(), drilling)
         };
         let sticky = narrow(&self.ui);
-        let actions = region(&self.ui, key, move |&(stage, silent, speaking, previewing, active, result)| {
+        let actions = region(&self.ui, key, move |&(stage, silent, speaking, previewing, active, result, has_take, drilling)| {
             let (ui, x, tr) = (&page.ui, &page.x, page.tr);
             let row = w::wrap(ui)
                 .gap(14.0)
@@ -633,10 +662,18 @@ impl Page {
                     let x = x.clone();
                     let _ = row.clone().child(page.button("app.matchOctave", "vr_secondary", move || x.match_octave(base)));
                 }
-                row.child(act("app.again", None, false, false, Session::begin))
+                let row = row.child(act("app.again", None, false, false, Session::begin));
+                let row = if has_take {
+                    row.child(act("app.hearTake", Some(Icon::Headphones), false, false, Session::hear_take))
+                } else {
+                    row
+                };
+                // A drill can always be left for its tune, passed or not.
+                if drilling { row.child(act("app.backToTune", None, false, false, |x| x.leave_drill())) } else { row }
             } else {
                 let label = if stage == Stage::Paused { "app.resume" } else { "app.start" };
-                row.child(act(label, Some(Icon::Mic), false, true, Session::begin))
+                let row = row.child(act(label, Some(Icon::Mic), false, true, Session::begin));
+                if drilling { row.child(act("app.backToTune", None, false, false, |x| x.leave_drill())) } else { row }
             }
         });
         // On a phone the actions stay in reach at the bottom of the screen. Sticky keeps to its
@@ -694,7 +731,56 @@ impl Page {
             Panel::Songbook => page.songbook(),
             Panel::Importer => importer.view(),
             Panel::Finder => page.finder(),
+            Panel::Progress => page.progress(),
         })
+    }
+
+    /// "Your voice so far": what the saved rounds say, one plain line each.
+    fn progress(&self) -> El {
+        let (ui, x, tr) = (&self.ui, self.x.clone(), self.tr);
+        let s = x.s;
+        let percent = move |v: f64| tr.percent(v);
+        let lines: [ProgressLine; 6] = [
+            |p, tr, _| Some(tr.fill("prog.rounds", &[("n", &p.rounds.to_string())])),
+            |p, tr, _| (p.days > 0).then(|| tr.fill("prog.days", &[("n", &p.days.to_string())])),
+            |p, tr, _| {
+                p.range.map(|(low, high)| {
+                    let (low, high) = (note_name(f64::from(low)), note_name(f64::from(high)));
+                    tr.fill("prog.range", &[("low", &low), ("high", &high)])
+                })
+            },
+            |p, tr, percent| {
+                p.growth.map(|(early, recent)| {
+                    tr.fill("prog.growth", &[("early", &percent(early)), ("recent", &percent(recent))])
+                })
+            },
+            |p, tr, percent| {
+                p.steps.zip(p.leaps).map(|(steps, leaps)| {
+                    tr.fill("prog.moves", &[("steps", &percent(steps)), ("leaps", &percent(leaps))])
+                })
+            },
+            |p, tr, _| (p.remembered > 0).then(|| tr.fill("prog.memory", &[("n", &p.remembered.to_string())])),
+        ];
+        let mut card = w::card(ui)
+            .variant(responsive(ui, "vr_panel", "vr_panel_narrow"))
+            .gap(12.0)
+            .margin_top(25.0)
+            .semantics(Semantics::new(Role::Group).label(tr.t("prog.title")))
+            .child(self.panel_title("prog.title", "prog.close", move || x.open_panel(Panel::Progress)))
+            .child(visible_when(label(ui, tr.t("prog.empty"), "vr_body"), move || {
+                s.history.with(|h| coaching::progress(h).rounds == 0)
+            }));
+        for line in lines {
+            let text = move || {
+                s.history
+                    .with(|h| Some(coaching::progress(h)).filter(|p| p.rounds > 0).and_then(|p| line(&p, tr, &percent)))
+            };
+            let shown = text;
+            card = card.child(visible_when(label(ui, move || text().unwrap_or_default(), "vr_body"), move || {
+                shown().is_some()
+            }));
+        }
+        card.child(label(ui, tr.t("prog.note"), "vr_hint_small"))
     }
 
     fn songbook(&self) -> El {
@@ -934,7 +1020,8 @@ impl Page {
                     .child(new)
                     .child(open("app.teachSong", Icon::Music, Panel::Songbook))
                     .child(open("app.upload", Icon::Music, Panel::Importer))
-                    .child(open("app.findNote", Icon::Headphones, Panel::Finder)),
+                    .child(open("app.findNote", Icon::Headphones, Panel::Finder))
+                    .child(open("app.myProgress", Icon::Check, Panel::Progress)),
             );
         visible_when(column, move || !x.active())
     }
@@ -991,6 +1078,15 @@ impl Page {
             })
         };
         let hints = linked(&body, move || s.hints.get(), move |v| s.hints.set(v));
+        let keep = {
+            let x = x.clone();
+            linked(&body, move || s.keep.get(), move |v| {
+                s.keep.set(v);
+                if !v {
+                    x.drop_take();
+                }
+            })
+        };
         let style = {
             let reset = reset.clone();
             linked(
@@ -998,6 +1094,7 @@ impl Page {
                 move || usize::from(s.mode.get() == Mode::Phrase),
                 move |i| {
                     s.mode.set(if i == 1 { Mode::Phrase } else { Mode::Echo });
+                    s.recall.set(false);
                     reset();
                 },
             )
@@ -1024,7 +1121,8 @@ impl Page {
                 let chosen = linked(
                     &holder,
                     move || {
-                        let id = s.lesson.with(|l| l.id.clone());
+                        // A drill shows the tune it was cut from.
+                        let id = s.lesson.with(|l| l.drill_of.clone().unwrap_or_else(|| l.id.clone()));
                         find.iter().position(|l| l.id == id).unwrap_or(0)
                     },
                     move |i| {
@@ -1050,6 +1148,8 @@ impl Page {
                     .child(w::field(ui, tr.t("app.style"), locked(w::select(ui, tr.t("app.style"), styles, style))))
                     .child(work),
             )
+            .child(locked(w::check(ui, tr.t("app.keepTake"), keep)))
+            .child(label(ui, tr.t("app.options.take"), "vr_note"))
             .child(label(ui, tr.t("app.options.hints"), "vr_note"))
             .child(label(ui, tr.t("app.options.score"), "vr_note"));
         disclosure(ui, tr.t("app.adjust"), body, open)
@@ -1110,6 +1210,9 @@ impl Page {
     }
 }
 
+/// One line of the progress panel: its text for what the history says, or nothing to say.
+type ProgressLine = fn(&coaching::Progress, Tr, &dyn Fn(f64) -> String) -> Option<String>;
+
 /// A disclosure as coach.css draws `details.coach-options`: a rule above, the summary centered.
 fn disclosure(ui: &Ui, title: String, body: El, open: Signal<bool>) -> El {
     w::disclosure(ui, title, body, open).variant("vr_options").align(Align::Center).margin_top(30.0)
@@ -1147,7 +1250,13 @@ fn voice_bars(ui: &Ui, pitch: Signal<crate::pitch::Pitch>) -> El {
 }
 
 /// What the coach heard, in one or two sentences.
-fn heard(tr: Tr, result: &Option<coaching::SingingResult>, base: i32, intervals: &[i32]) -> String {
+fn heard(
+    tr: Tr,
+    result: &Option<coaching::SingingResult>,
+    base: i32,
+    intervals: &[i32],
+    history: &[coaching::SingingResult],
+) -> String {
     let Some(r) = result else { return String::new() };
     if let Some(adjusted) = coaching::octave_adjustment(r, intervals) {
         let side = tr.t(if adjusted < base { "app.side.below" } else { "app.side.above" });
@@ -1158,7 +1267,104 @@ fn heard(tr: Tr, result: &Option<coaching::SingingResult>, base: i32, intervals:
     }
     let percent = tr.percent(r.accuracy.unwrap_or(0.0));
     let verdict = coaching::assessment(r).replace('-', "");
-    tr.fill("app.heard.score", &[("percent", &percent)]) + &tr.t(&format!("assess.{verdict}.detail"))
+    let note = coaching::trouble_note(r).map_or(0, |step| step + 1).to_string();
+    // Growth on this very exercise, said when there is some.
+    let grown = coaching::first_try(history, &r.exercise)
+        .filter(|first| r.accuracy.unwrap_or(0.0) - first >= 10.0)
+        .map(|first| tr.fill("app.heard.grown", &[("first", &tr.percent(first)), ("now", &percent)]))
+        .unwrap_or_default();
+    tr.fill("app.heard.score", &[("percent", &percent)])
+        + &tr.fill(&format!("assess.{verdict}.detail"), &[("n", &note)])
+        + &grown
+}
+
+/// The round as a picture: each note of the tune as a step, and a dot where the voice sat on
+/// it (green on the step when close, joined to the step by a line when not). Decorative: the
+/// sentence above it says what matters.
+fn round_picture(ui: &Ui, result: Signal<Option<coaching::SingingResult>>) -> El {
+    w::canvas(ui, move |cx| {
+        let Some(r) = result.get() else { return };
+        if r.notes.is_empty() {
+            return;
+        }
+        let low = r.notes.iter().map(|n| n.midi).min().unwrap_or(60);
+        let high = r.notes.iter().map(|n| n.midi).max().unwrap_or(60);
+        let (width, height) = (cx.size.width, cx.size.height);
+        // Two semitones of room above and below for a voice that missed.
+        let semitone = (height - 12.0) / (high - low + 4) as f32;
+        let y_of = |midi: f32| height - 6.0 - (midi - (low - 2) as f32) * semitone;
+        let slot = (width / r.notes.len() as f32).min(46.0);
+        let left = (width - slot * r.notes.len() as f32) / 2.0;
+        let step = look::color(cx.theme, "vr-bars").with_alpha(0.45);
+        for (i, n) in r.notes.iter().enumerate() {
+            let x = left + i as f32 * slot;
+            let y = y_of(n.midi as f32);
+            let bar = Rect::new(x + 2.0, y - 2.0, x + slot - 2.0, y + 2.0);
+            cx.list.fill_rounded(bar, CornerRadii::all(2.0), Brush::Solid(step));
+            let Some(offset) = n.offset else { continue };
+            let sung = y_of(n.midi as f32 + (offset as f32 / 100.0).clamp(-2.0, 2.0));
+            let close = n.accuracy.is_some_and(|a| a >= 75.0);
+            let color = look::color(cx.theme, if close { "vr-hearing" } else { "vr-progress" });
+            let middle = x + slot / 2.0;
+            if !close {
+                let line = Rect::new(middle - 1.0, y.min(sung), middle + 1.0, y.max(sung));
+                cx.list.fill_rounded(line, CornerRadii::all(1.0), Brush::Solid(color.with_alpha(0.5)));
+            }
+            let dot = Rect::new(middle - 4.5, sung - 4.5, middle + 4.5, sung + 4.5);
+            cx.list.fill_rounded(dot, CornerRadii::all(4.5), Brush::Solid(color));
+        }
+    })
+    .fill_width()
+    .height(84.0)
+    .semantics(Semantics::new(Role::Image).hidden(true))
+}
+
+/// Where the voice is against the note being sung, as it happens: the note is the line across
+/// the middle with the "close" band around it, the voice a dot (higher is sharper) that leaves
+/// a short trail. Three semitones either way; beyond that the dot rides the edge. Decorative:
+/// the hint under it says the same in words.
+fn pitch_lane(ui: &Ui, s: State) -> El {
+    const KEPT: usize = 40;
+    let trail: Rc<RefCell<(VecDeque<Option<f32>>, crate::pitch::Pitch)>> = Rc::default();
+    w::canvas(ui, move |cx| {
+        let pitch = s.pitch.get();
+        let target = s.phase.get().filter(|p| p.kind == Kind::Sing).map(|p| p.midi);
+        let (width, height) = (cx.size.width, cx.size.height);
+        let middle = height / 2.0;
+        let cent = (middle - 6.0) / 300.0;
+        let band = Rect::new(0.0, middle - 35.0 * cent, width, middle + 35.0 * cent);
+        cx.list.fill_rounded(band, CornerRadii::all(5.0), Brush::Solid(look::color(cx.theme, "vr-hearing-light")));
+        let line = Rect::new(0.0, middle - 1.0, width, middle + 1.0);
+        cx.list.fill_rounded(line, CornerRadii::all(1.0), Brush::Solid(look::color(cx.theme, "vr-hearing-deep")));
+        let mut trail = trail.borrow_mut();
+        let Some(target) = target else {
+            trail.0.clear();
+            return;
+        };
+        if trail.1 != pitch {
+            trail.1 = pitch;
+            let cents = (pitch.hz > 0.0 && pitch.clarity >= 0.84)
+                .then(|| ((midi_number(pitch.hz) - f64::from(target)) * 100.0).clamp(-300.0, 300.0) as f32);
+            trail.0.push_back(cents);
+            if trail.0.len() > KEPT {
+                trail.0.pop_front();
+            }
+        }
+        let (head, gap) = (width * 0.7, width * 0.6 / KEPT as f32);
+        let newest = trail.0.len().saturating_sub(1);
+        for (i, cents) in trail.0.iter().enumerate() {
+            let Some(cents) = cents else { continue };
+            let age = (newest - i) as f32;
+            let (x, y) = (head - age * gap, middle - cents * cent);
+            let color = look::color(cx.theme, if cents.abs() <= 35.0 { "vr-hearing" } else { "vr-progress" });
+            let radius = if i == newest { 6.0 } else { 2.5 };
+            let dot = Rect::new(x - radius, y - radius, x + radius, y + radius);
+            cx.list.fill_rounded(dot, CornerRadii::all(radius), Brush::Solid(color.with_alpha(1.0 - age / (KEPT as f32 + 8.0))));
+        }
+    })
+    .fill_width()
+    .height(96.0)
+    .semantics(Semantics::new(Role::Image).hidden(true))
 }
 
 /// The whole window's content.

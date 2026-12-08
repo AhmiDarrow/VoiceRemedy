@@ -34,10 +34,17 @@ fn every_lesson_has_its_clip_and_a_plan() {
     assert!(CONTENT.lessons.len() > 40);
     for lesson in data::lessons() {
         assert!(audio::clip(lesson.voice_key()).is_ok(), "no clip for {}", lesson.id);
-        let plan = coaching::make_plan(lesson, 60, Mode::Phrase, false, None);
+        let plan = coaching::make_plan(lesson, 60, Mode::Phrase, false, None, false);
         assert!(plan.windows(2).all(|w| w[0].end <= w[1].start + 1e-9), "{}", lesson.id);
+        // From memory: the first note alone is played, then every note is sung once.
+        let recall = coaching::make_plan(lesson, 60, Mode::Echo, false, None, true);
+        assert_eq!(recall.iter().filter(|p| p.kind == Kind::Listen).count(), 1, "{}", lesson.id);
+        assert_eq!(recall.iter().filter(|p| p.kind == Kind::Sing).count(), lesson.intervals.len(), "{}", lesson.id);
     }
-    for key in ["getready", "findoctave", "octavelower", "octavehigher", "great", "no-signal", "coverage"] {
+    for key in [
+        "getready", "findoctave", "octavelower", "octavehigher", "great", "no-signal", "coverage", "low", "high",
+        "steady", "octave", "recall", "review", "drill", "key", "note", "leaps", "settle", "sink",
+    ] {
         assert!(audio::clip(key).is_ok(), "{key}");
     }
 }
@@ -52,9 +59,9 @@ fn pitch_notes_and_scores() {
     assert_eq!(note_name(60.0), "C4");
 
     let lesson = data::lesson("three").unwrap();
-    let plan = coaching::make_plan(lesson, 60, Mode::Echo, false, None);
+    let plan = coaching::make_plan(lesson, 60, Mode::Echo, false, None, false);
     let values = |cents: f64| -> Vec<Sample> {
-        (0..300).map(|i| Sample { cents, midi: 60.0, step: i % lesson.intervals.len() }).collect()
+        (0..300).map(|i| Sample { cents, midi: 60.0, step: i % lesson.intervals.len(), at: 0.0 }).collect()
     };
     let round = |cents| coaching::summarize_round(lesson, 60, Mode::Echo, false, &plan, 30.0, &values(cents));
     assert_eq!(coaching::assessment(&round(0.0)), "great");
@@ -64,6 +71,85 @@ fn pitch_notes_and_scores() {
     assert_eq!(coaching::octave_adjustment(&round(-1200.0), &lesson.intervals), Some(48));
     assert!(coaching::ready_for_next("three", &[round(0.0), round(0.0)]));
     assert_eq!(coaching::recommended_lesson(&[]).id, "match");
+}
+
+/// A round of `lesson` with 45 frames on every note, spread over the note's first three
+/// seconds; `cents` is given the note and the time into it.
+fn sung(lesson: &data::Lesson, mode: Mode, cents: &dyn Fn(usize, f64) -> f64) -> coaching::SingingResult {
+    let plan = coaching::make_plan(lesson, 60, mode, false, None, false);
+    let values: Vec<Sample> = (0..lesson.intervals.len())
+        .flat_map(|step| (0..45).map(move |i| (step, f64::from(i) / 15.0)))
+        .map(|(step, at)| Sample { cents: cents(step, at), midi: 60.0, step, at })
+        .collect();
+    coaching::summarize_round(lesson, 60, mode, false, &plan, 60.0, &values)
+}
+
+/// What the coach works out beyond low and high, and the tools that follow from it.
+#[test]
+fn the_coach_names_the_kind_of_mistake() {
+    let five = data::lesson("five").unwrap();
+    let verdict = |cents: &dyn Fn(usize, f64) -> f64| coaching::assessment(&sung(five, Mode::Phrase, cents));
+    assert_eq!(verdict(&|_, _| 0.0), "great");
+    assert_eq!(verdict(&|_, _| -80.0), "low", "within a semitone and a half it is just low");
+    // The whole tune three semitones down with its shape kept: another key.
+    let moved = sung(five, Mode::Phrase, &|_, _| -300.0);
+    assert_eq!((coaching::assessment(&moved), coaching::key_shift(&moved)), ("key", Some(-3)));
+    // One wrong note in an otherwise close round is named, even though most of it was close.
+    let one = sung(five, Mode::Phrase, &|step, _| if step == 4 { -120.0 } else { 0.0 });
+    assert_eq!((coaching::assessment(&one), coaching::trouble_note(&one)), ("note", Some(4)));
+    // Every interval sung at 70% of its size: low notes sharp, high notes flat.
+    let narrow = |step: usize, _| -30.0 * (f64::from(five.intervals[step]) - 3.5);
+    assert_eq!(verdict(&narrow), "leaps");
+    // Flat top notes alone are not that: both halves of the tune must lean inward.
+    assert_eq!(verdict(&|step: usize, _| if five.intervals[step] >= 4 { -60.0 } else { 0.0 }), "low");
+    // Found only after a moment of searching, and started in place but left to fall: told
+    // apart only when each note has a turn of its own.
+    let late = |_: usize, at: f64| if at < 1.0 { -80.0 } else { 0.0 };
+    let falls = |_: usize, at: f64| if at >= 1.9 { -80.0 } else { 0.0 };
+    assert_eq!(coaching::assessment(&sung(five, Mode::Echo, &late)), "settle");
+    assert_eq!(coaching::assessment(&sung(five, Mode::Echo, &falls)), "sink");
+    assert_eq!(verdict(&late), "steady", "in a connected phrase that could be a singer behind the beat");
+    // A quick note with a few frames astray is not a wrong note.
+    let mut quick = sung(five, Mode::Phrase, &|_, _| 0.0);
+    quick.notes[4] = coaching::NoteReview { samples: 4, accuracy: Some(25.0), offset: Some(-60.0), ..quick.notes[4] };
+    assert_eq!((coaching::trouble_note(&quick), coaching::assessment(&quick)), (None, "great"));
+
+    let drill = coaching::drill_for(five, 4).unwrap();
+    assert_eq!((drill.intervals.as_slice(), drill.drill_of.as_deref()), (&[5, 7, 5, 7][..], Some("five")));
+    assert!(audio::clip(drill.voice_key()).is_ok());
+    // A drill is always two different notes: a repeated note takes its nearest other pitch,
+    // a one-pitch pattern has no drill, and a tune sung on words is drilled on a syllable.
+    let twinkle = data::lesson("twinkle-1").unwrap();
+    let pair = coaching::drill_for(twinkle, 1).unwrap();
+    assert_eq!((pair.intervals.as_slice(), pair.syllable.as_str(), &pair.lyrics), (&[0, 7, 0, 7][..], "doo", &None));
+    assert!(coaching::drill_for(data::lesson("pulse").unwrap(), 2).is_none());
+    assert!(!data::lesson("pulse").unwrap().is_tune() && five.is_tune());
+    let leap = coaching::widest_leap(&[0, 2, 9, 7]);
+    assert_eq!(leap, 1);
+    assert_eq!(coaching::fit_to_range(&[0, 2, 4, 5, 7], (55, 62)), 55, "the tune's middle on the voice's middle");
+    assert_eq!(coaching::iso_date(1_767_323_045), "2026-01-02T03:04:05.000Z");
+
+    // A tune sung well on an earlier day is due from memory once, on a later day.
+    let mut earlier = sung(five, Mode::Phrase, &|_, _| 0.0);
+    earlier.date = Some("2026-01-01T10:00:00.000Z".into());
+    let history = [earlier];
+    assert_eq!(coaching::review_due(&history, "2026-01-02T09:00:00.000Z").map(|l| l.id.as_str()), Some("five"));
+    assert_eq!(coaching::review_due(&history, "2026-01-01T23:00:00.000Z"), None);
+    let mut echoed = sung(five, Mode::Echo, &|_, _| 0.0);
+    echoed.date = history[0].date.clone();
+    assert_eq!(coaching::review_due(&[echoed], "2026-01-02T09:00:00.000Z"), None, "never sung as a phrase yet");
+    let seen = coaching::progress(&history);
+    assert_eq!((seen.rounds, seen.days, seen.range), (1, 1, Some((60, 67))));
+
+    // The voice-like note is at the pitch it names, and a take plays back turn by turn.
+    for midi in [45.0, 60.0, 72.0] {
+        let note = audio::sung(midi, 0.5);
+        let found = detect_pitch(&note[9_600..9_600 + 2048], 48_000.0);
+        assert!((found.hz / frequency(midi) - 1.0).abs() < 0.01, "{midi}: {}", found.hz);
+    }
+    let take = sine(440.0, 48_000, 3.0);
+    let review = audio::take_review(&take, &[(0.5, 1.0, 69), (2.0, 2.5, 69)]);
+    assert_eq!(review.len(), 24_000 + 7_200 + 24_000, "two turns with a short gap between");
 }
 
 #[test]
@@ -318,7 +404,7 @@ fn feedback_panels_and_every_language() {
     x.s.voice.set(false);
     let lesson = x.s.lesson.get();
     let plan = x.plan();
-    let values: Vec<Sample> = (0..100).map(|_| Sample { cents: -90.0, midi: 59.0, step: 0 }).collect();
+    let values: Vec<Sample> = (0..100).map(|_| Sample { cents: -90.0, midi: 59.0, step: 0, at: 0.0 }).collect();
     let result = coaching::summarize_round(&lesson, 60, Mode::Echo, false, &plan, 20.0, &values);
     x.complete(result);
     test.frames(3);
@@ -387,9 +473,9 @@ fn pair(test: &mut TestApp, state: &str, at: Option<(Role, &str)>) {
 }
 
 fn result_of(lesson: &data::Lesson, cents: impl Fn(usize) -> f64, midi: f64, count: usize) -> coaching::SingingResult {
-    let plan = coaching::make_plan(lesson, 60, Mode::Echo, false, None);
+    let plan = coaching::make_plan(lesson, 60, Mode::Echo, false, None, false);
     let values: Vec<Sample> =
-        (0..count).map(|i| Sample { cents: cents(i), midi, step: i % lesson.intervals.len() }).collect();
+        (0..count).map(|i| Sample { cents: cents(i), midi, step: i % lesson.intervals.len(), at: 0.0 }).collect();
     coaching::summarize_round(lesson, 60, Mode::Echo, false, &plan, 30.0, &values)
 }
 
@@ -624,6 +710,83 @@ fn parity_pictures() {
     std::fs::remove_file(&folder).unwrap();
 }
 
+/// One wrong note leads to a drill of the two notes around it and back; a tune sung well is
+/// then asked for from memory before the next lesson; the last round can be heard back.
+#[test]
+fn drills_and_memory_rounds_lead_back_into_the_lesson() {
+    let (mut test, x) = start();
+    x.s.voice.set(false);
+    x.choose(data::lesson("five").unwrap());
+    let round = |cents: &dyn Fn(usize, f64) -> f64| sung(&x.s.lesson.get(), x.s.mode.get(), cents);
+    let next = |test: &mut TestApp, result: coaching::SingingResult| {
+        x.complete(result);
+        x.next_step();
+        test.frames(2);
+        assert_eq!(x.s.stage.get(), Stage::Teaching);
+        x.stop();
+    };
+
+    x.complete(round(&|step, _| if step == 4 { -120.0 } else { 0.0 }));
+    test.frames(2);
+    assert!(names(&test).iter().any(|n| n.contains("Note 5")), "the note is named: {:?}", names(&test));
+    clean(&test, "the round's picture");
+    picture(&mut test, "vr-feedback-note.png");
+    press(&mut test, "Help me with that");
+    let drill = x.s.lesson.get();
+    assert_eq!((drill.drill_of.as_deref(), drill.intervals.as_slice()), (Some("five"), &[5, 7, 5, 7][..]));
+    assert!(names(&test).iter().any(|n| n == "The step that needs care"), "{:?}", names(&test));
+    assert!(names(&test).iter().any(|n| n == "Two notes from Let your voice wander"), "the drill names its tune");
+    // A drill can be left without passing it, and entered again.
+    press(&mut test, "Pause session");
+    press(&mut test, "Back to the tune");
+    assert_eq!((x.s.lesson.get().id.as_str(), x.s.stage.get()), ("five", Stage::Ready));
+    x.complete(round(&|step, _| if step == 4 { -120.0 } else { 0.0 }));
+    test.frames(2);
+    press(&mut test, "Help me with that");
+    assert_eq!(x.store.preferences().lesson_id.as_deref(), Some("five"), "the place kept is the tune, not the drill");
+    for (i, (code, _)) in LOCALES.iter().enumerate() {
+        x.s.locale.set(i);
+        test.frames(3);
+        clean(&test, &format!("drill in {code}"));
+    }
+    x.s.locale.set(0);
+    test.frames(3);
+    x.stop();
+
+    next(&mut test, round(&|_, _| 0.0));
+    assert_eq!(x.s.lesson.get().id, "five", "a drill sung well leads back to the tune");
+    next(&mut test, round(&|_, _| 0.0));
+    assert_eq!(x.s.mode.get(), Mode::Phrase);
+    next(&mut test, round(&|_, _| 0.0));
+    assert!(x.s.recall.get(), "sung well after hearing it: now from memory");
+    assert_eq!(x.plan().iter().filter(|p| p.kind == Kind::Listen).count(), 1);
+    assert!(names(&test).iter().any(|n| n == "From memory"), "{:?}", names(&test));
+    next(&mut test, round(&|_, _| 0.0));
+    assert!(!x.s.recall.get() && x.s.lesson.get().id == "thirds", "then the next lesson");
+
+    // The whole tune in another key: the tune moves to the singer.
+    x.choose(data::lesson("five").unwrap());
+    let base = x.s.base.get();
+    next(&mut test, round(&|_, _| -300.0));
+    assert_eq!(x.s.base.get(), base - 3);
+
+    // A real round on the fake microphone leaves a take that plays back.
+    // (From memory on the one-note lesson: the shortest round there is, about eight seconds.)
+    x.choose(data::lesson("match").unwrap());
+    x.s.recall.set(true);
+    test.frames(2);
+    press(&mut test, "Start my lesson");
+    press(&mut test, "I’m ready to sing");
+    wait(&mut test, "the round ends", |_| x.s.stage.get() == Stage::Feedback);
+    assert!(x.s.has_take.get());
+    assert!(x.s.result.get().is_some_and(|r| r.recall && r.date.is_some()), "rounds are dated");
+    press(&mut test, "Hear my singing");
+    assert!(x.s.hearing.get());
+    press(&mut test, "My progress");
+    assert!(names(&test).iter().any(|n| n.starts_with("Rounds with clear singing:")), "{:?}", names(&test));
+    clean(&test, "progress");
+}
+
 fn disabled(test: &TestApp, role: Role, name: &str) -> bool {
     test.node(role, name).unwrap_or_else(|| panic!("no {name}: {:?}", names(test))).states.contains(&"disabled")
 }
@@ -743,4 +906,72 @@ fn platform_audio_decodes_real_files() {
         assert_eq!(notes, [60, 64, 67], "{}", file.display());
     }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The pictures the top-level README shows, written to `APP_SHOTS` (skipped without it): the
+/// home screen, a note being sung on pitch, a round's feedback with one note astray, and the
+/// progress of a made-up fortnight.
+#[test]
+fn readme_pictures() {
+    if std::env::var_os("APP_SHOTS").is_none() {
+        return;
+    }
+    let (mut test, x, tone) = start_tuned();
+    x.s.voice.set(false);
+    let to_card = |test: &mut TestApp| {
+        test.find(Role::Group, "Your coaching session").expect("the coach's card").scroll_into_view();
+        test.frames(3);
+    };
+    picture(&mut test, "readme-home.png");
+
+    // The second note of a three-note pattern, with the hum following the tune a touch sharp.
+    x.choose(data::lesson("three").unwrap());
+    x.s.base.set(57);
+    test.frames(2);
+    press(&mut test, "Start my lesson");
+    press(&mut test, "I’m ready to sing");
+    to_card(&mut test);
+    let mut sung_for = 0;
+    for _ in 0..900 {
+        std::thread::sleep(Duration::from_millis(20));
+        test.host().advance(Duration::from_millis(40));
+        test.frames(1);
+        let Some(phase) = x.s.phase.get() else { continue };
+        tone.set(frequency(f64::from(phase.midi) + 0.12) as f32, true);
+        sung_for = if phase.kind == Kind::Sing && phase.step == 1 { sung_for + 1 } else { 0 };
+        if sung_for > 70 {
+            break;
+        }
+    }
+    assert!(sung_for > 70, "the second note was never sung");
+    picture(&mut test, "readme-singing.png");
+    press(&mut test, "Pause session");
+
+    // A round with one note plainly off: it is named, and the picture shows where.
+    let five = data::lesson("five").unwrap();
+    x.choose(five);
+    let offsets = [8.0, -12.0, 15.0, -6.0, -140.0, 10.0, -9.0, 5.0, -4.0];
+    x.complete(sung(five, Mode::Echo, &|step, at| offsets[step] + 6.0 * (at * 5.0).sin()));
+    test.frames(3);
+    to_card(&mut test);
+    picture(&mut test, "readme-feedback.png");
+
+    // Fourteen rounds over five days, each a little closer than the one before.
+    let thirds = data::lesson("thirds").unwrap();
+    let mut history = Vec::new();
+    for i in 0..14 {
+        let astray = 2.4 - 0.15 * f64::from(i);
+        let lesson = if i % 3 == 2 { thirds } else { five };
+        let mut round = sung(lesson, Mode::Phrase, &|_, at| if at < astray { 70.0 } else { 0.0 });
+        round.date = Some(format!("2026-11-{:02}T18:00:00.000Z", 20 + i / 3));
+        round.recall = i > 9;
+        history.insert(0, round);
+    }
+    x.choose(five);
+    x.s.history.set(history);
+    resize(&mut test, 900.0, 1240.0);
+    press(&mut test, "My progress");
+    test.find(Role::Heading(2), "Your voice so far").expect("the progress panel").scroll_into_view();
+    test.frames(3);
+    picture(&mut test, "readme-progress.png");
 }

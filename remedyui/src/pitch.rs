@@ -28,6 +28,8 @@ pub struct Pitch {
     pub hz: f64,
     pub clarity: f64,
     pub level: f64,
+    /// One of the readings that count toward a score (`audio::Listener`).
+    pub scored: bool,
 }
 
 /// YIN's cumulative normalized difference rejects harmonics and silence.
@@ -36,7 +38,7 @@ pub fn detect_pitch(buffer: &[f32], sample_rate: f64) -> Pitch {
     let mean = buffer.iter().map(|&v| f64::from(v)).sum::<f64>() / len;
     let energy = buffer.iter().map(|&v| (f64::from(v) - mean).powi(2)).sum::<f64>();
     let level = (energy / len).sqrt();
-    let none = Pitch { hz: 0.0, clarity: 0.0, level };
+    let none = Pitch { hz: 0.0, clarity: 0.0, level, scored: false };
     if level < 0.008 {
         return none;
     }
@@ -63,7 +65,7 @@ pub fn detect_pitch(buffer: &[f32], sample_rate: f64) -> Pitch {
             let shift = (a - c) / (2.0 * (a - 2.0 * b + c));
             let shift = if shift.is_nan() { 0.0 } else { shift };
             let hz = sample_rate / (tau as f64 + shift);
-            return if (65.0..=1100.0).contains(&hz) { Pitch { hz, clarity: 1.0 - b, level } } else { none };
+            return if (65.0..=1100.0).contains(&hz) { Pitch { hz, clarity: 1.0 - b, level, scored: false } } else { none };
         }
         tau += 1;
     }

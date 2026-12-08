@@ -172,6 +172,46 @@
       "seconds": 21.312,
       "text": "This is your first complete song. Here is my song. Soft as the rain. Step by slow step. I sing again. Learn it slowly in echo mode, then choose phrase mode to put it together. There are breathing spaces between the lines. Keep the sound easy, and enjoy telling your little story. I will say get ready. Sing after the soft chime.",
       "sha256": "8e4d8d7cf8668f93a6dc8a57d43dc8629e9cc4f1ba77b82e645a4d3295384d04"
+    },
+    "recall": {
+      "seconds": 12.437,
+      "text": "You know this one now. This time I will play only the first note. Hear the rest in your head, then sing the whole tune from memory after the soft chime. Singing it without my help is how it becomes yours.",
+      "sha256": "8366cea78b040c855bf7160e8c4a977011503631576eff8a7a1c4e292fc4da08"
+    },
+    "review": {
+      "seconds": 12.843,
+      "text": "Welcome back. Before anything new, let us see what stayed with you from last time. I will play only the first note. Sing the rest from memory after the soft chime. However it goes, it helps the tune settle in.",
+      "sha256": "23e7aabda62913e5531b366438cc42f0c063541e9333294f7346ffcac643dd3d"
+    },
+    "drill": {
+      "seconds": 15.381,
+      "text": "Let us take just two notes from the tune. Listen to each one and sing it back. Feel how far your voice travels between them, and hear the second note in your head before you leave the first. Then we will put them back into the tune. Sing after the soft chime.",
+      "sha256": "5ea4d21390af6538aba78de7437d65a228df2761350e7d1a0c275472f787c998"
+    },
+    "key": {
+      "seconds": 11.52,
+      "text": "You kept the shape of the tune, and that is the hard part. You sang it in a different key than I played it. So I will move the tune to where your voice went. Choose Help me with that, and we will sing it there.",
+      "sha256": "6a7824862d6592993233dece35e562c431fcef1df0347eeb1189ac4e087fa99a"
+    },
+    "note": {
+      "seconds": 11.371,
+      "text": "Most of that was close. One note needs a little care, and it is named on the screen. Choose Help me with that, and we will practise just the step into that note, then put it back into the tune.",
+      "sha256": "18ca2be19ba46ee30e3b1af7a24a577a54867ccbae0d84da8051ff3685a1f414"
+    },
+    "leaps": {
+      "seconds": 12.309,
+      "text": "Your voice moved in the right directions, but not quite far enough. The high notes fell a little short, and the low notes stayed a little high. Choose Help me with that, and we will practise the widest jump on its own.",
+      "sha256": "5769b2dffebd2a8daf4f3b5befd829ca46bdf2240ce78261fce070f9f652791b"
+    },
+    "settle": {
+      "seconds": 11.072,
+      "text": "You do reach the notes, after a moment of searching. Before each one, hear it in your head first. Then begin right on it, softly. Listening inside before you sing is the whole trick.",
+      "sha256": "e4bcd8543fc09e0f8b1a628e87860d58cd57a39a64c315829e7925cd20d7f307"
+    },
+    "sink": {
+      "seconds": 11.2,
+      "text": "You start each note in the right place, and then it sinks a little. That usually means the breath is running low. Take an easy breath, and sing shorter notes. Let each one end before it falls.",
+      "sha256": "516e46b9046906d5ffd57acdadd336ddc42c0bf91686f96eab9c87903270d6d7"
     }
   }
 }
