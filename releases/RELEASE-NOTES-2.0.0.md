@@ -39,8 +39,4 @@ A new coach, a new page, and lessons that start from your own voice.
 
 Existing 1.0 installations can update in place and keep their history, settings and songs.
 
-## Not yet tried on real people or hardware
-
-Everything was tested with a simulated microphone. No one has yet listened to the new voice clips or the new note sound, sung to the living page, or run this version on a real phone or tablet. On Android, and on a computer without a graphics card, there is no moving page. Please tell me what you hear and see.
-
 The reasons and the research behind the teaching, and where they stop, are in TEACHING-EVIDENCE.md. See INSTALL.md (attached to this release) for installation instructions and SHA256SUMS-2.0.0.txt to verify the downloads.
