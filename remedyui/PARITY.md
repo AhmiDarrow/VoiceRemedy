@@ -218,6 +218,25 @@ Pictures: `tools/capture-old.mjs` drives the shipped web build in headless Edge;
 | X7 | A build without the key offers nothing and says "Updates are not available in this build." | new (by construction; the key is present now) |
 | X8 | "Font" beside the language in "Adjust my session": Remedy Sans UI (default), Remedy Sans, Ahmi Print, Ahmi Pixel, all bundled by the engine. Applies at once to the whole app, is saved, survives a change of language, is disabled during a session like the others. Letters a face lacks come from Remedy Sans UI (Cyrillic is in all four), then the engine's Noto faces for CJK, Arabic, Devanagari and Bengali; fixed-width text is Ahmi Print. Label in all 11 languages | new (tested: `the_font_setting`, every face at both sizes in en, de, ja, ru) |
 
+## Teaching added after 1.0 (not in the shipped app)
+
+The shipped app stops being the specification here: these change what the coach says and does.
+
+| # | Behaviour | Status |
+|---|---|---|
+| T1 | Verdicts beyond low/high/steady: `key` (the tune's shape kept in another key), `note` (one wrong note, checked before "great"), `leaps` (intervals sung too small), `settle` (notes found late), `sink` (notes left to fall) | new (tested: `the_coach_names_the_kind_of_mistake`) |
+| T2 | "Help me with that" on `key` moves the starting note by the semitones sung away | new (tested) |
+| T3 | On `note` and `leaps` it starts a two-note drill (`coaching::drill`) and a drill sung well leads back to the tune; the place saved is the tune's | new (tested: `drills_and_memory_rounds_lead_back_into_the_lesson`) |
+| T4 | After a phrase sung well: a from-memory round (first note only, hints hidden, pill "From memory"); only that leads on | new (tested) |
+| T5 | A new day opens with the tune left longest, from memory, then goes on where it was (`coaching::review_due`) | new (tested as a rule; not driven through a restart) |
+| T6 | Tunes without a key of their own are placed in the middle of the notes sung well (`fit_to_range`) | new (tested as a rule) |
+| T7 | Live pitch lane under the voice bars (off with "Show live pitch hints" and in from-memory rounds) and the round's picture in the feedback | new (audited in tests; look not compared with anything) |
+| T8 | "Hear my singing": the round's singing turns over their notes, from memory only; "Replay my last round" setting | new (tested on the fake microphone) |
+| T9 | "My progress" panel | new (tested) |
+| T10 | Reference notes are a held, voice-like tone; the chime is unchanged | new (pitch tested; not judged by ear) |
+| T11 | Pitch readings every 30 ms for the display; every third one scores, as before | new (scores of the earlier tests unchanged) |
+| T12 | Rounds are dated (`date`, as the releases before 1.0.0 wrote it) | new (tested) |
+
 ## Remaining differences
 
 - F4 the skip link, F13 the window title, U2 a system file dialog instead of a browser file

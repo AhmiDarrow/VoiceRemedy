@@ -1,6 +1,6 @@
 # VoiceRemedy on RemedyUI
 
-Cargo fetches the pinned RemedyUI revision. Use the cargo-remedy packager from RemedyUI v1.3.1 for release builds.
+Cargo fetches the pinned RemedyUI revision (v3.0.1). Use the cargo-remedy packager from the same RemedyUI version for release builds.
 
 ## Build and test
 
@@ -37,6 +37,11 @@ the `keystore` line from `remedy.toml` for that build), upload it to the draft r
 checks the certificate SHA-256 against `EXPECTED_APK_CERT_SHA256` and replaces the asset with
 `VoiceRemedy_<version>_universal.apk`. Then sign that final APK with the update key
 (`minisign -S`) before writing `latest.json`. A debug-signed APK is never shipped.
+
+From RemedyUI 3 the updater refuses a download whose signature is not for the version on
+offer, and one older than the app. `cargo remedy package` writes `version:<version>` into the
+signed comment. A file signed by hand with `minisign -S` passes because minisign's default
+signed comment carries the file name, which names the version: keep the version in the name.
 
 The version code comes from the Cargo version (`major*10000 + minor*100 + patch`; 1.0.0 is
 10000, above the shipped 12). Android 8.0 (API 26) is now the minimum; the shipped app
@@ -85,6 +90,21 @@ On the machine that holds the keys, in this folder:
 5. Create the `v<version>` GitHub release and upload everything in `target/release-upload`,
    `latest.json` included (installed apps find the release through it).
 
+## Lessons, words and the coach's voice
+
+The lessons, songs and the coach's lines live in the earlier app's TypeScript (`../src/course.ts`,
+`../src/songbook.ts`, `../src/lessons.ts`) and its catalogs (`../src/i18n/*.json`); words added
+since are in `data/teach-i18n.json`.
+
+- After changing lessons or the coach's lines: `npx vite-node remedyui/tools/export-data.ts`
+  (from the repository root) rewrites `data/content.json`.
+- After changing a coach line: `scripts/generate-neural-coach.py` renders its clip into
+  `../public/coach` with the bundled offline voice (setup is in the script's header). Lines
+  that did not change keep their clips. A line cannot hold an apostrophe.
+- `node scripts/check-i18n.mjs` checks that every language has every line.
+- The README pictures are taken by the `readme_pictures` test: run the tests with `APP_SHOTS`
+  set to a folder and copy `readme-*.png` to `../docs/screens`.
+
 ## What carries over
 
 On the first launch, while the app has no data files of its own, it imports practice
@@ -97,7 +117,7 @@ history, preferences and imported songs from the shipped app's WebView storage
 Rows are checked like the app's own files, and bad ones are left out. The old data is only
 read. The import is tried on that first launch only. To retry, delete `preferences.json`,
 `sessions.json` and `songs.json` from the new data folder (`%APPDATA%\VoiceRemedy` on
-Windows); this also drops anything saved since. Rounds sung in this version are not dated;
+Windows); this also drops anything saved since. Rounds sung in 1.0.0 are not dated (later ones are);
 carried-over ones keep their dates in the file.
 
 Test data: `tests/fixtures/make-fixture.js` describes how `tests/fixtures/leveldb` was made.

@@ -32,4 +32,4 @@ These are original single-line teaching transcriptions, slowed for practice, wit
 
 ## Note placement narration (0.7.0)
 
-Three additional neural clips guide the note/octave check and explain lower/higher octave mismatches. The current pack contains 34 clips. The displayed note describes a stable sampled hum, not a fixed octave assigned to a person.
+Three additional neural clips guide the note/octave check and explain lower/higher octave mismatches. The current pack contains 42 clips: eight were added with the coaching added after 1.0 (from-memory rounds, the look back, the two-note drill, and five kinds of feedback). The displayed note describes a stable sampled hum, not a fixed octave assigned to a person.
