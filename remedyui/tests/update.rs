@@ -45,10 +45,13 @@ fn only_downloads_signed_with_the_update_key_are_trusted() {
     let setup = b"VoiceRemedy setup".to_vec();
     let signed = |key: &minisign::KeyPair, bytes: &[u8]| {
         let mut release = Release::new("9.9.9", "https://example.com/VoiceRemedy_9.9.9_x64-setup.exe");
-        release.signature = minisign::sign(Some(&key.pk), &key.sk, Cursor::new(bytes), None, None).unwrap().into_string();
+        release.signature = minisign::sign(Some(&key.pk), &key.sk, Cursor::new(bytes), Some("version:9.9.9"), None).unwrap().into_string();
         release
     };
     assert!(up::verify(&config, &signed(&ours, &setup), &setup).is_ok(), "our own signature");
+    let mut renamed = signed(&ours, &setup);
+    renamed.version = "9.9.10".into();
+    assert!(up::verify(&config, &renamed, &setup).is_err(), "a signature for another version");
     assert!(up::verify(&config, &signed(&ours, &setup), b"VoiceRemedy setup, changed").is_err(), "changed bytes");
     assert!(up::verify(&config, &signed(&theirs, &setup), &setup).is_err(), "another key");
     let mut unsigned = signed(&ours, &setup);
@@ -229,8 +232,10 @@ fn updating(feed: String, key: &minisign::KeyPair) -> (TestApp, Rc<Session>, Ins
     (test, x, installed)
 }
 
+/// Signed as RemedyUI's packager signs: the version is in the signed comment, and the updater
+/// refuses a signature that is not for the version on offer.
 fn signed(key: &minisign::KeyPair, bytes: &[u8]) -> String {
-    minisign::sign(None, &key.sk, Cursor::new(bytes), None, None).unwrap().to_string()
+    minisign::sign(None, &key.sk, Cursor::new(bytes), Some("version:9.9.9"), None).unwrap().to_string()
 }
 
 #[test]

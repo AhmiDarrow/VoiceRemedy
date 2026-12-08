@@ -20,15 +20,15 @@ name = "VoiceRemedy"
 path = "src/main.rs"
 
 [dependencies]
-remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI.git", rev = "91a63ef825cf326bcdc768739f54efbb655ac869", features = ["playback", "update"] }
+remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI.git", rev = "99bfc1485e02a820cddc5ad3afe97f1b5b92252e", features = ["playback", "update"] }
 # The faces the Font setting offers besides Remedy Sans UI, which the engine always carries.
-remedy-ui-fonts = { git = "https://github.com/AhmiDarrow/RemedyUI.git", rev = "91a63ef825cf326bcdc768739f54efbb655ac869", features = ["remedy-sans", "ahmi-print", "ahmi-pixel"] }
+remedy-ui-fonts = { git = "https://github.com/AhmiDarrow/RemedyUI.git", rev = "99bfc1485e02a820cddc5ad3afe97f1b5b92252e", features = ["remedy-sans", "ahmi-print", "ahmi-pixel"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 leveldb-core = "0.1"
 
 [dev-dependencies]
-remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI.git", rev = "91a63ef825cf326bcdc768739f54efbb655ac869", features = ["playback", "update", "headless", "devtools"] }
+remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI.git", rev = "99bfc1485e02a820cddc5ad3afe97f1b5b92252e", features = ["playback", "update", "headless", "devtools"] }
 # A throwaway update key for signature tests; releases use the real one.
 minisign = "=0.10.0"
 
