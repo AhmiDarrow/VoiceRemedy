@@ -1,217 +1,305 @@
 {
   "engine": "Kokoro-82M v1.0",
   "voice": "af_heart",
-  "speed": 0.94,
+  "speed": 0.86,
+  "gap": 0.42,
+  "short": 26,
+  "loudness": 0.075,
   "clips": {
-    "findoctave": {
-      "seconds": 18.965,
-      "text": "Let us find a comfortable note and its octave. You do not need to know any musical terms. When I finish speaking, hum a relaxed sound near your normal speaking voice for a few seconds. Do not try to sing high or low. The number beside the note will tell you its octave. Then we can move the lesson to suit that note.",
-      "sha256": "43dcf9cdb34a8a64966eb87fbc1a7d1d7fbc1f5af3473f785ecfe64ae8cd9b8e"
+    "welcome": {
+      "seconds": 9.955,
+      "text": "Hi. I'm glad you're here. Most people who think they can't sing hear perfectly well. Singing in tune is a skill, and we'll build it one small step at a time.",
+      "sha256": "a3bf3499493375fa5005247e2099435f892127027c7b14d347d16dc2a97a26d3"
     },
-    "octavelower": {
-      "seconds": 19.072,
-      "text": "Your singing seems to be one octave below the reference. That means similar note names in a lower part of your voice. It is not a reason to push higher. Choose Match my octave to move the lesson down, then check that the new notes feel easy. A microphone can sometimes mistake an octave, so trust your comfort.",
-      "sha256": "e2099e8d4be9c475141a441d2cdd3c5d454c2c3509e8ccf87511cf09a4279e99"
-    },
-    "octavehigher": {
-      "seconds": 17.067,
-      "text": "Your singing seems to be one octave above the reference. That means similar note names in a higher part of your voice. Choose Match my octave to move the lesson up, then check that the new notes feel easy. A microphone can sometimes mistake an octave, so trust your comfort.",
-      "sha256": "08d30c7a21ad89e5031afd20e55a905949657b91f52f82f952a02c9206a648ee"
-    },
-    "row": {
-      "seconds": 16.64,
-      "text": "Let us learn Row, Row, Row Your Boat. Feel the gentle rocking pulse. The merry section jumps higher, so choose a starting note that keeps the top easy. We will learn that part in two small pieces. Hum first if the words feel busy. Sing after the soft chime.",
-      "sha256": "53226e6f0b8b94b82a63ce079934c5a7d5528b76f0d796125007c2fe3e477f94"
-    },
-    "sleeping": {
-      "seconds": 14.955,
-      "text": "Let us learn Are You Sleeping. Notice how each little phrase comes back again. Listen for the quicker notes in morning bells, and the lower bell at the end. Keep both ends of the melody comfortable. We are learning slowly. Sing after the soft chime.",
-      "sha256": "c3e29f95b298f57e411eeb4b7474ea843fba5d13b055d6101fb3cdbeb14eddfd"
-    },
-    "london": {
-      "seconds": 14.955,
-      "text": "Let us sing London Bridge Is Falling Down. Hear the little lift at the beginning, then the steps coming down. Imagine each next note before you sing it. Let the last note finish easily. Learn one short line at a time, after the soft chime.",
-      "sha256": "c4ed0eb12a3aaa19dfb78ba8d2624581114b2b7b6e9d69279d1bc5ee19d90fcf"
-    },
-    "joy": {
-      "seconds": 16.213,
-      "text": "Let us learn the Ode to Joy melody. Sing it on a gentle doo, so words do not distract you. Most notes move by small steps. Listen for the longer note near the end of the line. We will join the four lines when they feel familiar. Sing after the soft chime.",
-      "sha256": "9d13f012be93478b5337671f2ad13ba0acf9a23c2a9e65b3e3fa8b3832380cb0"
-    },
-    "joywhole": {
-      "seconds": 15.019,
-      "text": "Let us connect the four lines of Ode to Joy. Listen to the whole theme, then sing it back on doo after the soft chime. Take a normal breath between the lines. If a part is difficult, we can return to that short line. Keep your voice comfortable.",
-      "sha256": "85b00f8f81d3c1d63d68ed26e7b9ee4c210f5e925751575d34db9796307c70a3"
-    },
-    "mary": {
-      "seconds": 16.341,
-      "text": "Let us sing Mary Had a Little Lamb. We will learn one short line at a time. Hum after each reference, then add the words on the screen. Notice the small steps and repeated notes. After a comfortable echo, we will connect the line. Sing after the soft chime.",
-      "sha256": "87cb369c744491b00ade48dbb24ef0408cf7c6fe304dc01674c0736543b9195d"
-    },
-    "twinkle": {
-      "seconds": 16.235,
-      "text": "Let us sing Twinkle, Twinkle, Little Star. Listen carefully to the space between the notes. Imagine the next pitch before you move. Keep the higher notes light, and lower the starting note if you need to. Hum first, then add the words. Sing after the soft chime.",
-      "sha256": "88b397a8c620d319a1a4369ad2285a9b0276e2efdb90ba08886dd43d17584381"
-    },
-    "songverse": {
-      "seconds": 17.877,
-      "text": "You have a whole verse to sing. First listen to the complete melody. Then sing the highlighted words after the soft chime. Take an easy breath in the spaces between lines. If a line feels tricky, return to that line in the songbook. Keep the song gentle and enjoy telling its story.",
-      "sha256": "72e6b7bc1c7cd4362ffecd356b0511ee7166d0976204aa683b2a438bab926663"
-    },
-    "imported": {
-      "seconds": 16.32,
-      "text": "Let us learn the melody you reviewed from your song. I will play a reference, then listen while you hum it back. Sing after the soft chime. We will learn the notes first, then connect them into a phrase. Keep the whole pattern comfortable. You can adjust the starting note if needed.",
-      "sha256": "c60d387543d5d3f8448c42d9fb64c37f0182ee953a1e5afcba98aef6761dfd77"
+    "howto": {
+      "seconds": 5.099,
+      "text": "Here's how this works. I play a note, you hear a soft chime, and then it's your turn.",
+      "sha256": "8d7b1dd54da8782984e880d68102d3f767e9883db74c60e35399a99ca98b4b62"
     },
     "getready": {
-      "seconds": 1.109,
-      "text": "Get ready to sing.",
-      "sha256": "7789b9104252627959723a5c6b5ad103eee41e568a13b3fda1f42777e95a31b1"
-    },
-    "welcome": {
-      "seconds": 7.957,
-      "text": "Welcome to Voice Remedy. This is a little space for your voice. We will listen, practice, and take it one gentle note at a time.",
-      "sha256": "9c15cc6bd7ac3eda1a8d03e551317a6c70b92ed6cb2fa1905a981ac30522aff0"
-    },
-    "match": {
-      "seconds": 11.221,
-      "text": "Let your shoulders settle. Listen to my note, then hum softly and try to match its pitch. A small, easy sound is enough. I will say get ready. Sing after the soft chime.",
-      "sha256": "f8cab67f9b7ffa63f06b45949c3f1bc02d5186d05faba258e5e74096405872aa"
-    },
-    "hold": {
-      "seconds": 13.013,
-      "text": "Choose a comfortable note. Sing oo, with a loose jaw and an easy breath. Rest whenever you need to. We are practicing steadiness, not holding our breath. I will say get ready. Sing after the soft chime.",
-      "sha256": "0d609505cec0c721334dca7536d868f6d2fa9fc65ca82317e4a26c8ba7af88e4"
-    },
-    "three": {
-      "seconds": 12.629,
-      "text": "Listen to the three note pattern. Sing oo on each step after my reference. Stay light as you go up. You can always choose a lower starting note. I will say get ready. Sing after the soft chime.",
-      "sha256": "5fb985cb90c06c9dfcae7df818c141800ac6a5c7e69036e6323979c078fdcbdd"
-    },
-    "five": {
-      "seconds": 12.693,
-      "text": "Listen to the five note pattern. Sing ma on each step at a comfortable volume. Keep the top note easy, and take a breath whenever you need one. I will say get ready. Sing after the soft chime.",
-      "sha256": "0cfad7d5fba60cad285e4d311d0cb291a7c835c4eff423d6f11021bfd79e7bf9"
-    },
-    "thirds": {
-      "seconds": 11.221,
-      "text": "Listen for the space between the notes. Sing noo, lightly, and imagine the next note before you sing it. There is no need to rush. I will say get ready. Sing after the soft chime.",
-      "sha256": "a86d638f8d4cfc0b79c99194215a89740b304b516edebc83f813d3038b7acb8b"
-    },
-    "cool": {
-      "seconds": 11.669,
-      "text": "Let us finish gently. Hum softly as the notes step down. Keep your face and neck relaxed, and finish whenever you are ready to rest. I will say get ready. Sing after the soft chime.",
-      "sha256": "7bb37bd9f1e990ed07b55cadb09601761d2a8e5e21ba1071fbc4b86cb0e62ab7"
-    },
-    "great": {
-      "seconds": 9.088,
-      "text": "That was nicely centered. You spent most of your measured singing close to the target. Keep that easy feeling, take a breath, and try again when you are ready.",
-      "sha256": "564d12d26d92b5aaa8886d43f50ae6e60a224c25a0ccce5170342e81c992d243"
-    },
-    "low": {
-      "seconds": 9.365,
-      "text": "Your measured pitch was mostly below the target. Listen again, then gently bring the note a little higher. Keep your volume easy. There is no need to push.",
-      "sha256": "45e699d523805902196af5673d04b74fda67c2f8a83347eee1c3d7fce9fa4492"
-    },
-    "high": {
-      "seconds": 8.747,
-      "text": "Your measured pitch was mostly above the target. Listen again, relax, and let the note settle a little lower. An easy sound is all you need.",
-      "sha256": "b03767e3bfb2b2572170b840e2b303b63826a31d682a61a3939cf371d230d324"
-    },
-    "steady": {
-      "seconds": 8.128,
-      "text": "You found the neighborhood of the note. Try a shorter, softer sound, and listen for the center. Let us build steadiness a little at a time.",
-      "sha256": "99bb02e56a9af7d126eb65f707e6adf4045a053757523ac26fb23385014cc207"
-    },
-    "no-signal": {
-      "seconds": 9.216,
-      "text": "I did not hear enough clear singing to give useful feedback. Try a quieter room, move a little closer to the microphone, and sing one comfortable note.",
-      "sha256": "fcb0bcbccf1c7c51b9e09c9f78399604af53a45bfd3f517f55621ba63dd141bf"
+      "seconds": 2.237,
+      "text": "Get ready, and sing after the chime.",
+      "sha256": "bacdb58c89c9c15cdfd3d3664740593f65df7608828c6d72a097ac91dcf811b9"
     },
     "warmup": {
-      "seconds": 13.163,
-      "text": "Let us take a quiet moment before we sing. Soften your shoulders and your jaw. Follow the circle for two easy breaths. There is no need to fill up completely, and no breath holding. You can stop whenever you like.",
-      "sha256": "05f6c99b77deb24bb82196ae738cfb0b34f011a958558a7a44e72494986f2bfc"
+      "seconds": 9.362,
+      "text": "Let's take a quiet moment first. Drop your shoulders, and loosen your jaw. Breathe in easily, and let it out slowly. Twice is plenty.",
+      "sha256": "3446c5684e2e7e6cdff90c7c9ef499fa38306ee312a39f73d569ddaeab3de554"
     },
-    "coverage": {
-      "seconds": 11.819,
-      "text": "We heard some clear singing, but not enough of the whole pattern yet. Let us try echo mode. Listen to each note, wait for your turn, then give it a gentle try. You can breathe between turns.",
-      "sha256": "64df9456608be0a22c115b888e5c4765c7e93a4363caccd3eeca7aed60bdf15a"
+    "findoctave": {
+      "seconds": 9.545,
+      "text": "Let's find where your voice sits. No music theory needed. When I stop talking, just hum, the way you'd say mm-hm, and hold it a few seconds.",
+      "sha256": "1fd7722e65915b3cd869c939916a5f5a8732bd09348c456a35b7236940125a30"
     },
-    "octave": {
-      "seconds": 11.947,
-      "text": "Let us bring the target closer to your voice. Your typical pitch was quite far from the reference. Try the comfortable note finder, or choose an easier starting note. Please do not push or reach.",
-      "sha256": "76ff40c100daa6d7d426666a3f447694ed0104a9263863b5a1ca84182df9b0ab"
+    "hum": {
+      "seconds": 9.951,
+      "text": "Let's start with your voice, not mine. When you hear the soft tick, hum any note that feels easy, like saying mm-hm. Hold it for a few seconds.",
+      "sha256": "f02d6670f65d0fa0244e88352cd93d453d89bfe4c3c4b627766f23b3fbc68721"
+    },
+    "siren": {
+      "seconds": 8.5,
+      "text": "Now let's wake the voice up. Listen to this slide. Then you try: a quiet oo, sliding up and back down, like a small siren.",
+      "sha256": "f698fbe63b01041405f3c701307a7bea458be2abfa9187bc01e4930cb1ac2bd1"
+    },
+    "match": {
+      "seconds": 5.149,
+      "text": "I'll play a note. Hear it in your head first. Then hum it back, nice and easy.",
+      "sha256": "feb0c10b3fd506987cb98a7cadfdaf25f575711554f1bd37c5918db0d5150e57"
+    },
+    "hold": {
+      "seconds": 7.419,
+      "text": "Same idea, a little longer. Sing oo on the note, and let it stay where it is. Stop whenever you need a breath.",
+      "sha256": "225f04b51e989bdfc2a54ee280031175c0c29391ee15332bea8985a956d44360"
+    },
+    "three": {
+      "seconds": 7.155,
+      "text": "Three notes up, and back home. I'll give you one at a time. Sing oo on each, and keep it light as you climb.",
+      "sha256": "da99226f2a865c5db065ad51a84c7f1b1985cec5d53fcb8124f7adf73e3c54cf"
+    },
+    "down": {
+      "seconds": 7.213,
+      "text": "This one walks downhill. Five steps, from the top back to home. Start light, and let each note drop just a little.",
+      "sha256": "80b3acbd2c82e0036c66abe089b496d3fa506ee1349ebe2da824cd7c9975c9b6"
     },
     "pulse": {
-      "seconds": 14.144,
-      "text": "Listen for three short sounds and one longer sound. In phrase mode, sing doo on each note. Start when your turn begins. You can tap a finger gently to feel the pulse. I will say get ready. Sing after the soft chime.",
-      "sha256": "c22a0fbdbb6d92212e2f7205e830efac6cf1a018ac8c1fc9cc3742a22a0630ff"
+      "seconds": 7.744,
+      "text": "Now a bit of rhythm. Three short notes and one long one, all on the same pitch. Sing doo, and come in right at your turn.",
+      "sha256": "3744f3bbce0ca0d7f438246e24558f94d85d8243cb84faac1204ccbc4cb29c2a"
     },
     "vowels": {
-      "seconds": 16.448,
-      "text": "Keep one easy note as you sing mi, meh, mah, moh, and moo. Your mouth can move freely. Listen for the same pitch as the syllables change. This exercise measures pitch, not the quality of your vowels. I will say get ready. Sing after the soft chime.",
-      "sha256": "df4e2285aee78c58b4be7359c41eb7af68e64c72899a883155a19d883f09e265"
+      "seconds": 6.356,
+      "text": "One note, five sounds. Mi, meh, mah, moh, moo. Let your mouth move, and keep the note where it is.",
+      "sha256": "e31375ffa679e8c3b0bef8267a542d687f746589d87d0aab7cd3b62dc84b872f"
+    },
+    "five": {
+      "seconds": 7.333,
+      "text": "Five notes up, and back down again. Sing ma on each one. If the top feels high, get quieter, not louder.",
+      "sha256": "d8b6737c2a665a67db2b312b3ff6b2822e22cd8a61365eae55668b6e0a839784"
+    },
+    "thirds": {
+      "seconds": 6.537,
+      "text": "This one skips a note. Hear the jump in your head before you make it. Then sing noo, and land on it.",
+      "sha256": "60a52d9093bc65bb494c845dfeca95e02a3adae6dcf69fa4c9d9637872f4ab1b"
     },
     "connect": {
-      "seconds": 14.379,
-      "text": "First learn the notes in echo mode. Then choose phrase mode and join them on an easy oo sound. Let the vowel continue as the notes change. Breathe whenever you need to. I will say get ready. Sing after the soft chime.",
-      "sha256": "ae1984d58eaaa2e5fd08f200f0f1c6aed877f43074d7dd61ff126362230d423d"
+      "seconds": 7.29,
+      "text": "Let's join the notes together. One long oo, moving through the tune without stopping. Breathe whenever you like.",
+      "sha256": "73c6cf5d7fc6ba3c6a176a4234de09ef573c0492fb5fe6117597f40c461b36f2"
     },
     "melody": {
-      "seconds": 14.933,
-      "text": "Here is my song. Four small words, four gentle notes. Hum the melody first if you like, then add the words. Let the word song last a little longer. You are telling a story with your voice. I will say get ready. Sing after the soft chime.",
-      "sha256": "f102cb768e72789afd5c8bb4d24a6429d5744054963d75cadf37cded76dc490f"
+      "seconds": 7.659,
+      "text": "Your first line of a song. Here is my song. Four notes, four words. Hum it first if you like, then add the words.",
+      "sha256": "3f08ebf8575bf4c7d9a9db70bdf5febfde9e3498b8023699731bb5d05e44e6d3"
     },
     "answer": {
-      "seconds": 14.571,
-      "text": "Soft as the rain. Let this line settle gently downward. Give each note its own place, then let the word rain finish comfortably. Take a quiet breath before you try again. I will say get ready. Sing after the soft chime.",
-      "sha256": "222dab93e199b98c1acc341bb09977d62c89262b09971162c8e574bc777c377d"
+      "seconds": 6.524,
+      "text": "The answering line. Soft as the rain. It steps gently down. Let the last word take its time.",
+      "sha256": "6356f988d11d48da05bb1f57233bdd7ca43c42c2aca455c00c1dacea6c743457"
     },
     "song": {
-      "seconds": 21.312,
-      "text": "This is your first complete song. Here is my song. Soft as the rain. Step by slow step. I sing again. Learn it slowly in echo mode, then choose phrase mode to put it together. There are breathing spaces between the lines. Keep the sound easy, and enjoy telling your little story. I will say get ready. Sing after the soft chime.",
-      "sha256": "8e4d8d7cf8668f93a6dc8a57d43dc8629e9cc4f1ba77b82e645a4d3295384d04"
+      "seconds": 6.536,
+      "text": "Here's the whole song, four short lines. Take a breath between them. The first two you already know.",
+      "sha256": "9155c8ac049423edacd122730da64f97dee60013cdfc7eec10f2294cf83308db"
     },
-    "recall": {
-      "seconds": 12.437,
-      "text": "You know this one now. This time I will play only the first note. Hear the rest in your head, then sing the whole tune from memory after the soft chime. Singing it without my help is how it becomes yours.",
-      "sha256": "8366cea78b040c855bf7160e8c4a977011503631576eff8a7a1c4e292fc4da08"
+    "cool": {
+      "seconds": 6.142,
+      "text": "Let's finish gently. Hum three notes down, soft and easy. Then give your voice a rest.",
+      "sha256": "a3b97afae154bd093ccfcd808b49bf1ad70c72f9d4add688b52e47ec9983b232"
     },
-    "review": {
-      "seconds": 12.843,
-      "text": "Welcome back. Before anything new, let us see what stayed with you from last time. I will play only the first note. Sing the rest from memory after the soft chime. However it goes, it helps the tune settle in.",
-      "sha256": "23e7aabda62913e5531b366438cc42f0c063541e9333294f7346ffcac643dd3d"
+    "row": {
+      "seconds": 6.894,
+      "text": "Row, Row, Row Your Boat. Feel it rock gently. One short line at a time, and keep the high part light.",
+      "sha256": "9d2fadf11495f78e88e590390d90e3a91fa9aa4a2d3ee94121b3442fc821038a"
+    },
+    "sleeping": {
+      "seconds": 4.941,
+      "text": "Are You Sleeping. Each little phrase comes twice. One short line at a time.",
+      "sha256": "e2f001d17b65bbc5687c06875be615d121838f582fda9a94a0794bcff3e3ddae"
+    },
+    "london": {
+      "seconds": 5.254,
+      "text": "London Bridge. One short line at a time. Hear each note before you sing it.",
+      "sha256": "3b2f9599e25fe373a605fc06ee922175c0a5b7df74cd1830397dbfbf535335d6"
+    },
+    "joy": {
+      "seconds": 6.965,
+      "text": "Ode to Joy. We'll sing it on doo, so there are no words to think about. Almost every note is a small step.",
+      "sha256": "39b095989c0eb7724ac84ae82d62378387d093db1d0522f002b3b1242ec1011f"
+    },
+    "joywhole": {
+      "seconds": 7.41,
+      "text": "Now all four lines of Ode to Joy. Breathe between the lines. If one part trips you up, we'll come back to it.",
+      "sha256": "b6adbdc4f71d573f668af12154b105a23a3352270bb5df864297035d1a0398e1"
+    },
+    "mary": {
+      "seconds": 5.704,
+      "text": "Mary Had a Little Lamb. One short line at a time. Hum it first, then add the words.",
+      "sha256": "a01f75173d166f9c9bd9f4e45d42ac5b214e88b02886868f3b2e87837e4e3824"
+    },
+    "twinkle": {
+      "seconds": 6.76,
+      "text": "Twinkle, Twinkle, Little Star. One short line at a time. Hear each note in your head before you sing it.",
+      "sha256": "21a43128a7ee7edee9ca5020ab6f7413ba96aa86e2e2106d43aaa219db20a076"
+    },
+    "songverse": {
+      "seconds": 6.961,
+      "text": "Here's the whole verse. Listen to it once, all the way through. Then it's yours, with a breath between the lines.",
+      "sha256": "3c79a4806aafc2fd82168e1fb828511aa8bf89775b702d06992dadff6231a4f4"
+    },
+    "imported": {
+      "seconds": 7.731,
+      "text": "This is the tune from your own recording. I'll play it, and you hum it back. We'll learn the notes first, then join them up.",
+      "sha256": "d73d7f86c58286ab69ed1d93c915fc10877e44006bd356a7205baa899937fae6"
     },
     "drill": {
-      "seconds": 15.381,
-      "text": "Let us take just two notes from the tune. Listen to each one and sing it back. Feel how far your voice travels between them, and hear the second note in your head before you leave the first. Then we will put them back into the tune. Sing after the soft chime.",
-      "sha256": "5ea4d21390af6538aba78de7437d65a228df2761350e7d1a0c275472f787c998"
+      "seconds": 9.092,
+      "text": "Just these two notes. Listen, and sing each one back. Hear the second note before you leave the first. Then we'll put them back in the tune.",
+      "sha256": "9d260a3b610dd029e1b89e2dd20622bf75e21888277b1d0f8a00c4de1c4a5bfd"
     },
-    "key": {
-      "seconds": 11.52,
-      "text": "You kept the shape of the tune, and that is the hard part. You sang it in a different key than I played it. So I will move the tune to where your voice went. Choose Help me with that, and we will sing it there.",
-      "sha256": "6a7824862d6592993233dece35e562c431fcef1df0347eeb1189ac4e087fa99a"
+    "recall": {
+      "seconds": 6.876,
+      "text": "You know this one now. I'll play only the first note. Hear the rest in your head, then sing it all from memory.",
+      "sha256": "1565a1bdcdc2ca5dfe5f67cd1be211ac0ccc6969af50231192114b4c733f3776"
     },
-    "note": {
-      "seconds": 11.371,
-      "text": "Most of that was close. One note needs a little care, and it is named on the screen. Choose Help me with that, and we will practise just the step into that note, then put it back into the tune.",
-      "sha256": "18ca2be19ba46ee30e3b1af7a24a577a54867ccbae0d84da8051ff3685a1f414"
+    "phrase": {
+      "seconds": 4.607,
+      "text": "Now the whole thing in one go. Listen to it once, then sing it through.",
+      "sha256": "c140db201924af6e954368f9761e29d0855e3790038ad70f8c6d87e6a6392826"
     },
-    "leaps": {
-      "seconds": 12.309,
-      "text": "Your voice moved in the right directions, but not quite far enough. The high notes fell a little short, and the low notes stayed a little high. Choose Help me with that, and we will practise the widest jump on its own.",
-      "sha256": "5769b2dffebd2a8daf4f3b5befd829ca46bdf2240ce78261fce070f9f652791b"
+    "onebyone": {
+      "seconds": 3.937,
+      "text": "One note at a time now. I play each one, and you sing it back.",
+      "sha256": "d3ffe3e786050af8a0fe66b65fb91f7982ed255e6d8e3d6c4327af4d9bde0100"
     },
-    "settle": {
-      "seconds": 11.072,
-      "text": "You do reach the notes, after a moment of searching. Before each one, hear it in your head first. Then begin right on it, softly. Listening inside before you sing is the whole trick.",
-      "sha256": "e4bcd8543fc09e0f8b1a628e87860d58cd57a39a64c315829e7925cd20d7f307"
+    "review": {
+      "seconds": 7.451,
+      "text": "Welcome back. Before anything new, let's see what stayed from last time. Here's the first note. The rest is yours.",
+      "sha256": "3d6c2207afa401d2e4ebe26f0a7f30e02501024fc7a7449101d622050dccd837"
+    },
+    "great": {
+      "seconds": 1.828,
+      "text": "That's it. Right on the note.",
+      "sha256": "d1c2d32b5f4f391bffc5f7cf879cf7821f66ab8ecc296e6e1b1e52feb5921bae"
+    },
+    "great2": {
+      "seconds": 1.933,
+      "text": "Yes. That sat right in the middle.",
+      "sha256": "d8c74f2115984f1000dda3834b76a8ed42f3e686fc46bab34796adb068d13a1a"
+    },
+    "great3": {
+      "seconds": 2.097,
+      "text": "Good. That was right where it should be.",
+      "sha256": "928d3c7e0d2f27379b26c4e7b7426d814933d52fdab3270aa521e77c00999800"
+    },
+    "goodstart": {
+      "seconds": 1.529,
+      "text": "You started right on it.",
+      "sha256": "cc2e194222f249edcce1c6248a043d8414a0a11fcf5198bd51989493f610a770"
+    },
+    "goodtop": {
+      "seconds": 1.815,
+      "text": "The top note was right there.",
+      "sha256": "bb31193c31d7c2bdd6c9f8b2fc224b4747ba6449d57371ef6524c35791a13467"
+    },
+    "goodend": {
+      "seconds": 1.269,
+      "text": "The ending landed.",
+      "sha256": "b5e4d80a47ba657e9d40e5c350550ba781d991c034b3096685c6ea60e3b053dc"
+    },
+    "low": {
+      "seconds": 5.336,
+      "text": "Most of it sat a little under the note. Think higher before you start, and keep it easy.",
+      "sha256": "8108d1d018a57ae6af6ae849f96e31207d1a927143baefbe3fd876d88fbf3ac7"
+    },
+    "high": {
+      "seconds": 5.134,
+      "text": "Most of it sat a little over the note. Let it settle down. Softer usually helps.",
+      "sha256": "8a8966901a5ef5d5dc420601fe7dc355f67e865dc26d5427b8278ff9b72ef8f6"
+    },
+    "steady": {
+      "seconds": 5.443,
+      "text": "You're near it, and it's moving around. Try it quieter and shorter, and aim for the middle.",
+      "sha256": "01e921df8ca513f218627684dfb692c9a13bc7fc5663d768dbb7cd0ce5caa014"
     },
     "sink": {
-      "seconds": 11.2,
-      "text": "You start each note in the right place, and then it sinks a little. That usually means the breath is running low. Take an easy breath, and sing shorter notes. Let each one end before it falls.",
-      "sha256": "516e46b9046906d5ffd57acdadd336ddc42c0bf91686f96eab9c87903270d6d7"
+      "seconds": 8.325,
+      "text": "You start in the right place, then it drifts down. That's usually breath running out. Sing shorter notes, and stop before it falls.",
+      "sha256": "7f6882a8176f78fd89d1d7f5d5eba292b5e1720bd76d5ed6105284b1374227b3"
+    },
+    "key": {
+      "seconds": 7.493,
+      "text": "You kept the shape of the tune, and that's the hard part. You just sang it in a different key. So let's move the tune to you.",
+      "sha256": "04dc333f0669df64afd3389c425f01d185995cecd4d19cacb5b2f1a90dbfde03"
+    },
+    "note": {
+      "seconds": 7.916,
+      "text": "Most of that was right. One note needs some care, and it's marked on the screen. Let's take just that step, then put it back.",
+      "sha256": "91290b2f4e64211601379c4de3271729d801d1b33abfa1c63a43f4746a3ad70a"
+    },
+    "leaps": {
+      "seconds": 9.062,
+      "text": "You moved the right way, just not far enough. The high notes came out low, and the low notes high. Let's practise the biggest jump on its own.",
+      "sha256": "cf4a0e4beeb94805b59a0d9db4a0145e5bdbeff658f8bb38463749dd26fb1895"
+    },
+    "coverage": {
+      "seconds": 7.261,
+      "text": "I heard you for part of it, but not the whole way. Let's take it one note at a time. Breathe whenever you want.",
+      "sha256": "c224d1d082b73376fb054eb2b9b25f7973482b6c20864b984134356ca4bb9f98"
+    },
+    "octave": {
+      "seconds": 6.114,
+      "text": "That was a long way from my note. Let's find where your voice sits, and start from there. No reaching.",
+      "sha256": "cfb91236073f30b2de55f076e6b041c0c9be0da8431a5dfeba47e29a33151dc3"
+    },
+    "octavelower": {
+      "seconds": 4.755,
+      "text": "You're singing it an octave down. That's fine. Let's move the lesson to you.",
+      "sha256": "ae8dc0a35d64d71e7fe67cd254e9eda9c443b77b976a7f0265fc471bfbe4c633"
+    },
+    "octavehigher": {
+      "seconds": 4.566,
+      "text": "You're singing it an octave up. That's fine. Let's move the lesson to you.",
+      "sha256": "cae31b3bfd8595ee09a6f1f61be5ae821d5971c25a0e93047d86bd36a3174619"
+    },
+    "no-signal": {
+      "seconds": 4.554,
+      "text": "I couldn't quite hear you. Come a bit closer, and give me one easy note.",
+      "sha256": "8aea97a4c48c0d8b7a0f66bffb831086911a65754710d01ab040229d19c23f6d"
+    },
+    "humfound": {
+      "seconds": 2.898,
+      "text": "There it is. That's your note. We'll start from there.",
+      "sha256": "d41940ff85508f5975a00bdba85bd6ffa55c5ed820b048c137adc22c784991d3"
+    },
+    "humwander": {
+      "seconds": 4.915,
+      "text": "I heard you, but it kept moving. Pick one easy note, and let it rest there.",
+      "sha256": "ffd905083e057dc069cb82889b56acb8a78dd17e8d0209c9b04637bea6489d79"
+    },
+    "glidesmooth": {
+      "seconds": 3.276,
+      "text": "That was one smooth line. That's your voice warming up.",
+      "sha256": "45f4d91f3d2ce93142b6c7b2f9b177c1639a22a2073cecda62137a3d4ad7e95c"
+    },
+    "glideflip": {
+      "seconds": 8.941,
+      "text": "Nice slide. Did you feel it flip on the way? That's your voice changing gears, and it's normal. Sliding is how it learns to change smoothly.",
+      "sha256": "9974929f9100e9bcb092d41835be079c44848be992d137a9107e4ad28229415e"
+    },
+    "glideshort": {
+      "seconds": 6.767,
+      "text": "Good start. Now let it travel further. Higher on the way up, lower on the way down. Keep it quiet.",
+      "sha256": "1e3cd5905bf63fe62da67141b5c28dfec9cb12de39a362267aaeb8433a83fe15"
+    },
+    "closer": {
+      "seconds": 3.471,
+      "text": "You're landing these now. I'm going to ask for a little closer.",
+      "sha256": "fb56ecf9746a1c75f934f1f22fb408d70d53f6b3ea21242f3d1c1fe705ce9d13"
+    },
+    "enough": {
+      "seconds": 3.59,
+      "text": "That's a good session. You can stop here, or do one more.",
+      "sha256": "86cb3457aac64882beba7e1219b9aceb2c74201d2562a71d5a0190b98b818f03"
     }
   }
 }

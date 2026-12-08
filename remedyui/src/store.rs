@@ -27,6 +27,14 @@ pub struct Preferences {
     pub font: String,
     /// Keep the last round's sound in memory so it can be played back. Never written to disk.
     pub keep_take: bool,
+    /// The note the person's hum rested on (`coaching` "hum"), where lessons start from.
+    pub home: Option<i32>,
+    /// The page behind everything moves with the voice (`living`); off, it is still.
+    pub living: bool,
+    /// How near the note counts as on it, in cents (`coaching::TOLERANCES`).
+    pub tolerance: f64,
+    /// The day (UTC, `YYYY-MM-DD`) the look back was last sung or skipped.
+    pub looked_back: String,
 }
 
 impl Default for Preferences {
@@ -41,6 +49,10 @@ impl Default for Preferences {
             locale: None,
             font: String::new(),
             keep_take: true,
+            home: None,
+            living: true,
+            tolerance: crate::coaching::CLOSE_CENTS,
+            looked_back: String::new(),
         }
     }
 }
@@ -80,9 +92,20 @@ impl Store {
     }
 
     pub fn preferences(&self) -> Preferences {
-        let mut p: Preferences = self.read(PREFERENCES).unwrap_or_default();
+        // Field by field, so one that cannot be read (written by a later version, or damaged)
+        // costs only itself.
+        let fields: serde_json::Map<String, serde_json::Value> = self.read(PREFERENCES).unwrap_or_default();
+        let readable = fields.into_iter().filter(|(key, value)| {
+            let alone: serde_json::Map<String, serde_json::Value> = [(key.clone(), value.clone())].into_iter().collect();
+            serde_json::from_value::<Preferences>(serde_json::Value::Object(alone)).is_ok()
+        });
+        let mut p: Preferences = serde_json::from_value(serde_json::Value::Object(readable.collect())).unwrap_or_default();
         if !(36..=83).contains(&p.base) {
             p.base = 60;
+        }
+        p.home = p.home.filter(|h| (36..=83).contains(h));
+        if !crate::coaching::TOLERANCES.iter().any(|t| (t - p.tolerance).abs() < 0.5) {
+            p.tolerance = crate::coaching::CLOSE_CENTS;
         }
         p
     }

@@ -32,6 +32,10 @@ pub struct Pitch {
     pub scored: bool,
 }
 
+/// The lowest pitch heard: A1. The lowest note a lesson can ask for is C2 (65.4 Hz), and a
+/// voice that sings it flat has to be heard as flat, not as silence.
+const LOWEST: f64 = 55.0;
+
 /// YIN's cumulative normalized difference rejects harmonics and silence.
 pub fn detect_pitch(buffer: &[f32], sample_rate: f64) -> Pitch {
     let len = buffer.len().max(1) as f64;
@@ -43,7 +47,7 @@ pub fn detect_pitch(buffer: &[f32], sample_rate: f64) -> Pitch {
         return none;
     }
     let min = (sample_rate / 1100.0).floor() as usize;
-    let max = ((sample_rate / 65.0).ceil() as usize).min((buffer.len() / 2).saturating_sub(1));
+    let max = ((sample_rate / LOWEST).ceil() as usize).min((buffer.len() / 2).saturating_sub(1));
     if max < 3 {
         return none;
     }
@@ -65,7 +69,7 @@ pub fn detect_pitch(buffer: &[f32], sample_rate: f64) -> Pitch {
             let shift = (a - c) / (2.0 * (a - 2.0 * b + c));
             let shift = if shift.is_nan() { 0.0 } else { shift };
             let hz = sample_rate / (tau as f64 + shift);
-            return if (65.0..=1100.0).contains(&hz) { Pitch { hz, clarity: 1.0 - b, level, scored: false } } else { none };
+            return if (LOWEST..=1100.0).contains(&hz) { Pitch { hz, clarity: 1.0 - b, level, scored: false } } else { none };
         }
         tau += 1;
     }

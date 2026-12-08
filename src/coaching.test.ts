@@ -47,7 +47,7 @@ describe('useful, honest recommendations', () => {
   it('needs repeated evidence before recommending progression', () => {
     expect(readyForNext('match',[good])).toBe(false)
     expect(readyForNext('match',[good,{...good,id:'b'}])).toBe(true)
-    expect(recommendedLesson([good,{...good,id:'b'}]).id).toBe('hold')
+    expect(recommendedLesson([{...good,exercise:'hum'},{...good,id:'h2',exercise:'hum'},{...good,id:'s1',exercise:'siren'},{...good,id:'s2',exercise:'siren'},good,{...good,id:'b'}]).id).toBe('hold')
     expect(readyForNext('song',[{...good,exercise:'song'},{...good,id:'b',exercise:'song'}])).toBe(false)
   })
   it('compares only sessions with the same exercise, pitch, mode and pace', () => {

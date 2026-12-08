@@ -113,10 +113,30 @@ fn note(out: &mut [f32], midi: f64, seconds: f64, peak: f64, attack: f64, triang
     }
 }
 
-/// The chime before a singing turn.
-pub fn reference(midi: f64, seconds: f64) -> Vec<f32> {
+/// The chime before a singing turn: the note about to be sung, octaves up, so the last
+/// sound heard before singing agrees with the note in mind instead of pulling the ear to
+/// another one (a tone between hearing a note and singing it disturbs the memory of its
+/// pitch; a sound with no pitch barely does). With no note to sing, as before a hum, it is a
+/// soft tick with no pitch, so it cannot suggest one.
+pub fn chime(midi: Option<f64>) -> Vec<f32> {
+    let seconds = 0.1;
     let mut out = vec![0.0; (seconds * f64::from(RATE)) as usize];
-    note(&mut out, midi, seconds, 0.1, 0.035, true);
+    match midi {
+        Some(midi) => {
+            let high = midi + 12.0 * ((79.0 - midi) / 12.0).ceil().max(0.0);
+            note(&mut out, high, seconds, 0.1, 0.035, true);
+        }
+        None => {
+            // Noise from a fixed sequence, fading fast.
+            let mut state = 0x2545_f491u32;
+            let count = out.len() as f32;
+            for (i, v) in out.iter_mut().enumerate() {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let noise = (state >> 8) as f32 / 8_388_608.0 - 1.0;
+                *v = noise * 0.06 * (1.0 - i as f32 / count).powi(4);
+            }
+        }
+    }
     out
 }
 
@@ -124,6 +144,12 @@ pub fn reference(midi: f64, seconds: f64) -> Vec<f32> {
 /// a soft start and a held level. People match a voice-like sound more closely than a plain
 /// or fading tone (TEACHING-EVIDENCE.md), so this is what the coach sings to be copied.
 fn voiced(out: &mut [f32], midi: f64, seconds: f64, peak: f64) {
+    voiced_path(out, midi, |_| midi, seconds, peak);
+}
+
+/// The same sound following `pitch` (a note for each moment, in seconds): a slide. Its colour
+/// is worked out for `midi`, the middle of the path.
+fn voiced_path(out: &mut [f32], midi: f64, pitch: impl Fn(f64) -> f64, seconds: f64, peak: f64) {
     let rate = f64::from(RATE);
     let hz = frequency(midi);
     // About 700, 1100 and 2600 Hz: (centre, width, strength).
@@ -145,16 +171,51 @@ fn voiced(out: &mut [f32], midi: f64, seconds: f64, peak: f64) {
         })
         .collect();
     let (rise, fall) = (0.06f64.min(seconds / 4.0), 0.08f64.min(seconds / 4.0));
+    let mut turns = 0.0f64;
     for (i, v) in out.iter_mut().enumerate().take((seconds * rate) as usize) {
         let t = i as f64 / rate;
         let level = (t / rise).min(1.0).min(((seconds - t) / fall).max(0.0));
         // A raised cosine at each end, so the note neither clicks nor fades while it is heard.
         let level = (1.0 - (level * std::f64::consts::PI).cos()) / 2.0;
-        let place = (t * hz).fract() * CYCLE as f64;
+        turns = (turns + frequency(pitch(t)) / rate).fract();
+        let place = turns * CYCLE as f64;
         let (at, part) = (place as usize % CYCLE, place.fract() as f32);
         let wave = cycle[at] + (cycle[(at + 1) % CYCLE] - cycle[at]) * part;
         *v += wave * level as f32;
     }
+}
+
+/// A slide from one note up (or down) to another and back, as the coach shows a siren.
+pub fn slide(from: f64, to: f64, seconds: f64) -> Vec<f32> {
+    let mut out = vec![0.0; (seconds * f64::from(RATE)) as usize];
+    let path = |t: f64| from + (to - from) * (1.0 - (t / seconds * std::f64::consts::TAU).cos()) / 2.0;
+    voiced_path(&mut out, (from + to) / 2.0, path, seconds, 0.16);
+    out
+}
+
+/// Spoken clips one after another, with a breath between them.
+pub fn speech(keys: &[&str]) -> Result<Vec<f32>, String> {
+    let mut out = Vec::new();
+    for key in keys {
+        if !out.is_empty() {
+            out.resize(out.len() + (0.35 * f64::from(RATE)) as usize, 0.0);
+        }
+        out.extend(clip(key)?);
+    }
+    Ok(out)
+}
+
+/// Notes for the person to copy, as one sound: each is (when it starts, how long it lasts,
+/// the note). Played as one buffer, they start exactly on their beats.
+pub fn phrase(notes: &[(f64, f64, f64)]) -> Vec<f32> {
+    let rate = f64::from(RATE);
+    let end = notes.iter().map(|n| n.0 + n.1).fold(0.0, f64::max);
+    let mut out = vec![0.0; (end * rate) as usize + 1];
+    for &(start, seconds, midi) in notes {
+        let from = ((start.max(0.0) * rate) as usize).min(out.len());
+        voiced(&mut out[from..], midi, seconds, 0.16);
+    }
+    out
 }
 
 /// One note for the person to copy.
@@ -166,7 +227,7 @@ pub fn sung(midi: f64, seconds: f64) -> Vec<f32> {
 
 /// The singing turns of a round, each with the note it was meant to be sounding quietly under
 /// it, so the person hears where their voice sat against the tune. `turns` are (start, end)
-/// in seconds of `take` and the note.
+/// in seconds of `take` and the note (0 for a turn that had no note to copy).
 pub fn take_review(take: &[f32], turns: &[(f64, f64, i32)]) -> Vec<f32> {
     let rate = f64::from(RATE);
     let cut = |start: f64, end: f64| {
@@ -190,7 +251,9 @@ pub fn take_review(take: &[f32], turns: &[(f64, f64, i32)]) -> Vec<f32> {
             let fade = (i.min(piece.len() - 1 - i) as f32 / edge as f32).min(1.0);
             v * gain * fade
         }));
-        voiced(&mut out[from..], f64::from(midi), piece.len() as f64 / rate, 0.05);
+        if midi > 0 {
+            voiced(&mut out[from..], f64::from(midi), piece.len() as f64 / rate, 0.05);
+        }
     }
     out
 }
@@ -199,9 +262,9 @@ pub fn take_review(take: &[f32], turns: &[(f64, f64, i32)]) -> Vec<f32> {
 pub fn melody(midis: &[i32], beats: Option<&[f64]>, bpm: Option<f64>, breaks: &[usize]) -> Vec<f32> {
     let rate = f64::from(RATE);
     let lengths: Vec<f64> = (0..midis.len())
-        .map(|i| beats.and_then(|b| b.get(i)).copied().unwrap_or(1.0) * 60.0 / bpm.unwrap_or(75.0))
+        .map(|i| beats.and_then(|b| b.get(i)).copied().unwrap_or(1.0) * 60.0 / bpm.unwrap_or(60.0))
         .collect();
-    let pause = |i: usize| if breaks.contains(&i) { 1.5 } else { 0.0 };
+    let pause = |i: usize| if breaks.contains(&i) && i + 1 < midis.len() { 1.5 } else { 0.0 };
     let total: f64 = lengths.iter().enumerate().map(|(i, d)| d + pause(i)).sum();
     let mut out = vec![0.0; ((total + 0.1) * rate) as usize];
     let mut at = 0.0;

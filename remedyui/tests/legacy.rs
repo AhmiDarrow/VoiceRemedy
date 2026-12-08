@@ -48,6 +48,10 @@ fn a_first_launch_brings_over_checked_data_and_leaves_the_old_alone() {
             locale: Some("de".into()),
             font: String::new(),
             keep_take: true,
+            home: None,
+            living: true,
+            tolerance: 35.0,
+            looked_back: String::new(),
         }
     );
     // Stored as Latin-1; the out-of-bounds row is left out.

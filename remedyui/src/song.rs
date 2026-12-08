@@ -32,7 +32,10 @@ pub fn estimate_melody(samples: &[f32], sample_rate: u32) -> Result<Estimate, &'
         .take_while(|o| o + size <= samples.len())
         .map(|o| {
             let p = detect_pitch(&samples[o..o + size], rate);
-            let midi = (p.hz > 0.0 && p.clarity >= 0.9).then(|| round(midi_number(p.hz)) as i32);
+            // Only the notes a lesson can hold; one outside them is not turned into another.
+            let midi = (p.hz > 0.0 && p.clarity >= 0.9)
+                .then(|| round(midi_number(p.hz)) as i32)
+                .filter(|m| (36..=83).contains(m));
             (midi, o as f64 / rate)
         })
         .collect();
@@ -48,7 +51,7 @@ pub fn estimate_melody(samples: &[f32], sample_rate: u32) -> Result<Estimate, &'
     let mut notes = Vec::new();
     let mut run: Option<SongNote> = None;
     let mut flush = |run: &mut Option<SongNote>| {
-        if let Some(n) = run.take().filter(|n| n.duration >= 0.16) {
+        if let Some(n) = run.take().filter(|n| n.duration >= 0.155) {
             notes.push(SongNote { duration: round(n.duration * 100.0) / 100.0, ..n });
         }
     };
@@ -63,6 +66,18 @@ pub fn estimate_melody(samples: &[f32], sample_rate: u32) -> Result<Estimate, &'
         }
     }
     flush(&mut run);
+    // One unclear frame in a held note ends the run above; the two halves are one note.
+    let mut joined: Vec<SongNote> = Vec::new();
+    for note in notes {
+        match joined.last_mut() {
+            // (One frame apart and no more: a wider gap is a note sung again.)
+            Some(last) if last.midi == note.midi && note.start - (last.start + last.duration) <= 0.045 => {
+                last.duration = round((note.start + note.duration - last.start) * 100.0) / 100.0;
+            }
+            _ => joined.push(note),
+        }
+    }
+    let notes = joined;
     let heard = smooth.iter().filter(|f| f.0.is_some()).count();
     let clarity = if frames.is_empty() { 0.0 } else { heard as f64 / frames.len() as f64 };
     Ok(Estimate { notes, clarity })
@@ -89,7 +104,7 @@ pub fn imported_lesson(
 ) -> Result<Lesson, &'static str> {
     const REVIEW: &str = "Review between 1 and 32 notes, with valid pitches and lengths.";
     let valid = |n: &SongNote| {
-        (36..=84).contains(&n.midi) && n.start >= 0.0 && n.start.is_finite() && (0.16..=12.0).contains(&n.duration)
+        (36..=83).contains(&n.midi) && n.start >= 0.0 && n.start.is_finite() && (0.16..=12.0).contains(&n.duration)
     };
     if !(0.0..=600.0).contains(&section_start) || notes.is_empty() || notes.len() > MAX_NOTES || !notes.iter().all(valid) {
         return Err(REVIEW);

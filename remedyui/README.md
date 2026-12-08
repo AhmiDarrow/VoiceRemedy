@@ -30,18 +30,18 @@ uninstall entry, `HKCU\Software\Ahmi Darrow\VoiceRemedy` and its Start menu shor
 
 **Android release signing.** The APK must be signed with the key the shipped APKs use, or
 Android refuses the update and the only way in is an uninstall, which erases the history.
-That key lives only in the repository secrets. Releases package the APK without it (remove
-the `keystore` line from `remedy.toml` for that build), upload it to the draft release as
+The workflow signs with that key from the repository secrets. Releases package the APK without it (remove
+the `keystore` and `key_alias` lines from `remedy.toml` for that build), upload it to the draft release as
 `VoiceRemedy_<version>_universal-unsigned.apk`, and run the **Sign Android APK** workflow
 (`../.github/workflows/release.yml`) with the tag. It signs the APK with the release key,
 checks the certificate SHA-256 against `EXPECTED_APK_CERT_SHA256` and replaces the asset with
 `VoiceRemedy_<version>_universal.apk`. Then sign that final APK with the update key
-(`minisign -S`) before writing `latest.json`. A debug-signed APK is never shipped.
+(`minisign -S -H -t "version:<version>"`) before writing `latest.json`. A debug-signed APK is never shipped.
 
 From RemedyUI 3 the updater refuses a download whose signature is not for the version on
 offer, and one older than the app. `cargo remedy package` writes `version:<version>` into the
-signed comment. A file signed by hand with `minisign -S` passes because minisign's default
-signed comment carries the file name, which names the version: keep the version in the name.
+signed comment. A file signed by hand needs the same: `minisign -S -H -t "version:<version>"`.
+`pack/latest_json.py` refuses a signature without it.
 
 The version code comes from the Cargo version (`major*10000 + minor*100 + patch`; 1.0.0 is
 10000, above the shipped 12). Android 8.0 (API 26) is now the minimum; the shipped app
@@ -73,22 +73,33 @@ keys they make themselves.
 
 ## Release
 
-On the machine that holds the keys, in this folder:
+The packages are built without any key, then signed on the machine that holds the keys.
 
-1. Raise `version` in `Cargo.toml`.
-2. Set `REMEDY_UPDATE_KEY=../../Keys/VoiceRemedy/voiceremedy-update.key` and
-   `REMEDY_ANDROID_KEYSTORE_PASSWORD`; have `minisign` on `PATH`.
-3. `python pack/release.py`: it stops at once if `pack/update.pub` or either key is missing,
-   runs the tests, packages Windows and Android (each file gets a `.sig`), checks every
-   signature against `pack/update.pub`, and writes `target/release-upload` with
-   `latest.json` (`pack/latest_json.py`).
-4. Optional, before publishing: `python pack/e2e_update.py` installs a throwaway test copy,
-   checks that it only offers an update it finds, then updates it from a local server as one
-   press of Update would (`--install-update`), checks a tampered download is
-   refused, and removes the copy (needs `CARGO_REMEDY` and `minisign`; it never uses the
-   release key and leaves an installed VoiceRemedy alone).
-5. Create the `v<version>` GitHub release and upload everything in `target/release-upload`,
-   `latest.json` included (installed apps find the release through it).
+1. Raise `version` in `Cargo.toml`; add `../releases/RELEASE-NOTES-<version>.md` and
+   `../releases/INSTALL-<version>.md`.
+2. Build, with no `REMEDY_UPDATE_KEY` set and the `keystore` and `key_alias` lines left out of
+   `remedy.toml` for the Android build:
+   - Windows: `cargo remedy package` (setup and portable zip).
+   - Android: `cargo remedy package --target android` (an APK not signed with the release key).
+   - Linux: `cargo remedy package --target linux` on Linux (the program and its tar.gz).
+3. Create the **draft** release `v<version>` and upload the APK to it as
+   `VoiceRemedy_<version>_universal-unsigned.apk`. Run the **Sign Android APK** workflow with the
+   tag; it replaces that file with `VoiceRemedy_<version>_universal.apk`, signed with the
+   release key. Download that file.
+4. Put the five packages in `target/remedy/dist` and sign the three that installed apps
+   download (the setup, the APK, the Linux program) with the update key:
+   `minisign -S -H -s ../../Keys/VoiceRemedy/voiceremedy-update.key -t "version:<version>" -m <file>`.
+   The signed comment must name the version, or the app refuses the update.
+5. `python pack/latest_json.py "one line saying what is new"` checks every signature against
+   `pack/update.pub`, checks that the APK carries the release certificate (it needs
+   `apksigner` from the Android build tools, under `ANDROID_HOME`) and writes `target/release-upload` with `latest.json` and
+   `SHA256SUMS-<version>.txt`.
+6. Upload everything in `target/release-upload` to the draft (`gh release upload v<version> target/release-upload/* --clobber`: the signed APK is already there), then publish it. It includes
+   `INSTALL.md`, which is `../releases/INSTALL-<version>.md` under the name the release notes
+   use. Installed apps find the release through `latest.json`.
+
+`pack/e2e_update.py` (optional) installs a throwaway copy and updates it from a local server
+as one press of Update would; it uses its own keys and leaves an installed VoiceRemedy alone.
 
 ## Lessons, words and the coach's voice
 
@@ -100,10 +111,12 @@ since are in `data/teach-i18n.json`.
   (from the repository root) rewrites `data/content.json`.
 - After changing a coach line: `scripts/generate-neural-coach.py` renders its clip into
   `../public/coach` with the bundled offline voice (setup is in the script's header). Lines
-  that did not change keep their clips. A line cannot hold an apostrophe.
-- `node scripts/check-i18n.mjs` checks that every language has every line.
+  that did not change keep their clips.
+- `node scripts/check-i18n.mjs` checks that every language has every line of the shipped
+  catalogs (`../src/i18n`); `data/teach-i18n.json` holds one object per language with the same keys.
 - The README pictures are taken by the `readme_pictures` test: run the tests with `APP_SHOTS`
-  set to a folder and copy `readme-*.png` to `../docs/screens`.
+  set to a folder and copy `readme-home.png`, `readme-singing.png`, `readme-feedback.png` and `readme-progress.png`
+  to `../docs/screens` as `home.png`, `singing.png`, `feedback.png` and `progress.png`.
 
 ## What carries over
 

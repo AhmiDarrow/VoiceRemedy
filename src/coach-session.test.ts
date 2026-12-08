@@ -10,7 +10,10 @@ vi.mock('./audio',()=>({openMicrophone:vi.fn(),speak:vi.fn(),createReferencePlay
 let root:Root,host:HTMLDivElement
 async function click(name:string) { const button=[...host.querySelectorAll('button')].find(b=>b.textContent?.trim()===name); expect(button).toBeTruthy(); await act(async()=>button!.click()) }
 beforeEach(async()=>{
-  vi.clearAllMocks(); localStorage.clear(); vi.useFakeTimers({toFake:['setInterval','clearInterval','setTimeout','clearTimeout','Date','performance']})
+  vi.clearAllMocks(); localStorage.clear()
+  // These tests are about a note lesson; the course itself now opens with a hum.
+  localStorage.setItem('voiceremedy.preferences.v1',JSON.stringify({base:60,voice:true,gentle:false,mode:'echo',lessonId:'match'}))
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','setTimeout','clearTimeout','Date','performance']})
   ;(globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true
   vi.mocked(createReferencePlayer).mockReturnValue({ready:Promise.resolve(),play:vi.fn(),stop:vi.fn()})
   vi.mocked(playNotes).mockReset();vi.mocked(playNotes).mockResolvedValue(undefined)

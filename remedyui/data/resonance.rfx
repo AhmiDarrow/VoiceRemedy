@@ -1,0 +1,37 @@
+// The living page: fine lines across the paper, like the strings of an instrument seen
+// from above, that move with the singer's voice.
+//
+//   level  how loud the voice is: the lines swing wider and take more ink.
+//   calm   how close the voice is to the note: the loose, wandering swing becomes one even
+//          wave that stands still, and the page warms a little. A page that has gone even
+//          and still is a voice in tune.
+//   flow   where the lines sit, in line spacings; the app moves it upward while the voice
+//          is sharp and downward while it is flat, so stillness means the note is found.
+//
+// It stays pale and low in contrast because text sits on it.
+effect resonance(
+    color paper = #f6f4f0,
+    color ink = #1c1a17,
+    color warm = #b5451f,
+    float level = 0.0 in 0..1,
+    float calm = 0.0 in 0..1,
+    float flow = 0.0 in 0..1,
+) {
+    fps 24;
+    scale 0.4;
+    still 2.0;
+
+    pass page {
+        let p = vec2(uv.x * aspect, uv.y);
+        let loose = (fbm(vec2(p.x * 1.3 + time * 0.04, p.y * 2.2 - time * 0.02), 3) - 0.5) * 0.9;
+        let tuned = sin(p.x * 7.0) * 0.22;
+        let swing = mix(loose, tuned, calm) * (0.12 + level * 0.9);
+        let row = uv.y * 13.0 + flow + swing;
+        let d = abs(fract(row) - 0.5);
+        let line = 1.0 - smoothstep(0.0, 0.028 + level * 0.035, d);
+        let amount = line * (0.03 + level * 0.085);
+        let glow = calm * level * exp(0.0 - pow((uv.y - 0.45) * 2.4, 2.0)) * 0.07;
+        let base = mix(paper.rgb, ink.rgb, amount);
+        out = vec4(mix(base, warm.rgb, glow), 1.0);
+    }
+}

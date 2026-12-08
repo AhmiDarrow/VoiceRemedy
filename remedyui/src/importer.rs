@@ -454,7 +454,7 @@ impl Importer {
             let midi = move || notes.with(|all| all.get(i).map_or(60, |v| v.midi));
             let chosen = linked(
                 &holder,
-                move || (midi().clamp(36, 84) - 36) as usize,
+                move || (midi().clamp(36, 83) - 36) as usize,
                 move |k| {
                     notes.update(|all| {
                         if let Some(note) = all.get_mut(i) {
@@ -463,13 +463,21 @@ impl Importer {
                     });
                 },
             );
-            let names = (36..=84).map(|m| note_name(f64::from(m))).collect();
+            let names = (36..=83).map(|m| note_name(f64::from(m))).collect();
             let me = self.clone();
             let remove = icon_button(&ui, None, false, tr.t("import.remove"), "vr_small", move || {
                 me.words.set(String::new());
                 me.notes.update(|all| {
                     if i < all.len() {
-                        all.remove(i);
+                        let gone = all.remove(i);
+                        // The note before takes its time, so no silence is left where it was
+                        // (a silence would be taught as a breath in the middle of the phrase).
+                        // Only when the two were joined: across a real silence the breath stays.
+                        if let Some(before) = i.checked_sub(1).and_then(|b| all.get_mut(b))
+                            && gone.start - (before.start + before.duration) <= 0.25
+                        {
+                            before.duration = (gone.start + gone.duration - before.start).max(before.duration);
+                        }
                     }
                 });
             })

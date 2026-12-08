@@ -6,6 +6,8 @@ pub mod data;
 pub mod i18n;
 pub mod importer;
 pub mod legacy;
+#[cfg(not(target_os = "android"))]
+pub mod living;
 pub mod look;
 pub mod pitch;
 pub mod session;
@@ -57,6 +59,9 @@ pub fn open(app: &App, host: Option<Host>, ready: impl FnOnce(Rc<Session>) + 'st
         let x = Session::new(app_handle.clone(), ui.clone(), store, host, locale, &prefs);
         let me = x.clone();
         app_handle.on_leave(move |_| me.leave());
+        // Behind everything, so it is added first.
+        #[cfg(not(target_os = "android"))]
+        living::add(ui, &x);
         ui.root().child(view::root(ui, x.clone()));
         let me = x.clone();
         let root = ui.root();

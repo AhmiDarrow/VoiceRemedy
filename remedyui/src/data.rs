@@ -44,6 +44,9 @@ pub struct Lesson {
     /// The lesson this short drill was cut from (`coaching::drill`); drills are never saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drill_of: Option<String>,
+    /// "hum" and "glide" are sung freely, with no note to copy; everything else is a tune.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
 }
 
 impl Lesson {
@@ -54,6 +57,19 @@ impl Lesson {
     /// one-note lessons and the one-pitch patterns (pulse, vowels) are not.
     pub fn is_tune(&self) -> bool {
         self.intervals.iter().any(|i| Some(i) != self.intervals.first())
+    }
+    /// How the lesson is first practised: a whole song, and the lessons about rhythm and
+    /// joining notes, as one connected phrase; the rest a note at a time.
+    pub fn first_mode(&self) -> crate::coaching::Mode {
+        if self.whole_song || ["pulse", "connect", "song"].contains(&self.id.as_str()) {
+            crate::coaching::Mode::Phrase
+        } else {
+            crate::coaching::Mode::Echo
+        }
+    }
+    /// Sung freely: there is no note to copy and nothing to be off from.
+    pub fn free(&self) -> bool {
+        self.kind == "hum" || self.kind == "glide"
     }
     /// The name of the spoken clip that introduces this lesson.
     pub fn voice_key(&self) -> &str {

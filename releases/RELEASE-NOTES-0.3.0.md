@@ -15,4 +15,4 @@ The main app is now a single offline voice-coaching session.
 
 This is a fully offline adaptive guided coach, as requested. It does not provide open-ended voice conversation. Physical microphone tests and learning-outcome evaluation remain outstanding.
 
-The preview was checked for one-tap spoken teaching and pause behavior. After the user's request to keep tests in the background while watching TV, further checks used silent automated tests and builds, with no microphone capture or playback.
+The preview was checked for one-tap spoken teaching and pause behavior. Further checks ran in the background and used silent automated tests and builds, with no microphone capture or playback.

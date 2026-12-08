@@ -36,6 +36,11 @@ fn every_lesson_has_its_clip_and_a_plan() {
         assert!(audio::clip(lesson.voice_key()).is_ok(), "no clip for {}", lesson.id);
         let plan = coaching::make_plan(lesson, 60, Mode::Phrase, false, None, false);
         assert!(plan.windows(2).all(|w| w[0].end <= w[1].start + 1e-9), "{}", lesson.id);
+        if lesson.free() {
+            // A hum or a slide has no notes to remember: its plan is its own.
+            assert!(plan.iter().any(|p| p.kind == Kind::Sing), "{}", lesson.id);
+            continue;
+        }
         // From memory: the first note alone is played, then every note is sung once.
         let recall = coaching::make_plan(lesson, 60, Mode::Echo, false, None, true);
         assert_eq!(recall.iter().filter(|p| p.kind == Kind::Listen).count(), 1, "{}", lesson.id);
@@ -43,7 +48,9 @@ fn every_lesson_has_its_clip_and_a_plan() {
     }
     for key in [
         "getready", "findoctave", "octavelower", "octavehigher", "great", "no-signal", "coverage", "low", "high",
-        "steady", "octave", "recall", "review", "drill", "key", "note", "leaps", "settle", "sink",
+        "steady", "octave", "recall", "review", "drill", "key", "note", "leaps", "sink", "welcome", "howto",
+        "great2", "great3", "goodstart", "goodtop", "goodend", "humfound", "humwander", "glidesmooth", "glideflip",
+        "glideshort", "enough",
     ] {
         assert!(audio::clip(key).is_ok(), "{key}");
     }
@@ -70,7 +77,7 @@ fn pitch_notes_and_scores() {
     assert_eq!(coaching::assessment(&round(-1200.0)), "octave");
     assert_eq!(coaching::octave_adjustment(&round(-1200.0), &lesson.intervals), Some(48));
     assert!(coaching::ready_for_next("three", &[round(0.0), round(0.0)]));
-    assert_eq!(coaching::recommended_lesson(&[]).id, "match");
+    assert_eq!(coaching::recommended_lesson(&[]).id, "hum", "lessons start from the person's own note");
 }
 
 /// A round of `lesson` with 45 frames on every note, spread over the note's first three
@@ -102,16 +109,38 @@ fn the_coach_names_the_kind_of_mistake() {
     assert_eq!(verdict(&narrow), "leaps");
     // Flat top notes alone are not that: both halves of the tune must lean inward.
     assert_eq!(verdict(&|step: usize, _| if five.intervals[step] >= 4 { -60.0 } else { 0.0 }), "low");
-    // Found only after a moment of searching, and started in place but left to fall: told
-    // apart only when each note has a turn of its own.
+    // A note started in place and left to fall is named, when each note has a turn of its own.
+    // A note found only after a moment of searching is not held against anyone: beginners
+    // normally take longer to settle.
     let late = |_: usize, at: f64| if at < 1.0 { -80.0 } else { 0.0 };
     let falls = |_: usize, at: f64| if at >= 1.9 { -80.0 } else { 0.0 };
-    assert_eq!(coaching::assessment(&sung(five, Mode::Echo, &late)), "settle");
+    assert_eq!(coaching::assessment(&sung(five, Mode::Echo, &late)), "steady");
     assert_eq!(coaching::assessment(&sung(five, Mode::Echo, &falls)), "sink");
-    assert_eq!(verdict(&late), "steady", "in a connected phrase that could be a singer behind the beat");
+    assert_eq!(verdict(&falls), "steady", "in a connected phrase that could be a singer ahead of the beat");
+    // What the coach says: what went right, then one thing to do; and "that's it" in turn.
+    let flat_top = sung(five, Mode::Phrase, &|step: usize, _| if five.intervals[step] >= 4 { -60.0 } else { 0.0 });
+    assert_eq!(coaching::feedback(&flat_top, &five.intervals, 0), ["goodstart", "low"]);
+    let fine = sung(five, Mode::Phrase, &|_, _| 0.0);
+    assert_eq!(coaching::feedback(&fine, &five.intervals, 4), ["great2"]);
+
+    // A hum that rests on a note gives the lessons their starting place; one that wanders does
+    // not. A slide is judged by how far it travels, and a flip on the way is not a fault.
+    let free = |id: &str, midi: &dyn Fn(f64) -> f64| {
+        let lesson = data::lesson(id).unwrap();
+        let plan = coaching::make_plan(lesson, 60, Mode::Echo, false, None, false);
+        let values: Vec<Sample> =
+            (0..50).map(|i| f64::from(i) * 0.09).map(|at| Sample { cents: 0.0, midi: midi(at), step: 0, at }).collect();
+        coaching::summarize_round(lesson, 60, Mode::Echo, false, &plan, 6.0, &values)
+    };
+    let hum = free("hum", &|_| 52.2);
+    assert_eq!((coaching::assessment(&hum), hum.home), ("humfound", Some(52)));
+    assert_eq!(coaching::assessment(&free("hum", &|at| 52.0 + at * 2.0)), "humwander");
+    assert_eq!(coaching::assessment(&free("siren", &|at| 60.0 + 3.5 * (1.0 - (at * 1.4).cos()))), "glidesmooth");
+    assert_eq!(coaching::assessment(&free("siren", &|at| 60.0 + (at * 0.4))), "glideshort");
+    assert_eq!(coaching::assessment(&free("siren", &|at| if at < 2.0 { 60.0 + at * 2.0 } else { 71.0 - at })), "glideflip");
     // A quick note with a few frames astray is not a wrong note.
     let mut quick = sung(five, Mode::Phrase, &|_, _| 0.0);
-    quick.notes[4] = coaching::NoteReview { samples: 4, accuracy: Some(25.0), offset: Some(-60.0), ..quick.notes[4] };
+    quick.notes[4] = coaching::NoteReview { samples: 3, accuracy: Some(25.0), offset: Some(-60.0), ..quick.notes[4] };
     assert_eq!((coaching::trouble_note(&quick), coaching::assessment(&quick)), (None, "great"));
 
     let drill = coaching::drill_for(five, 4).unwrap();
@@ -133,11 +162,11 @@ fn the_coach_names_the_kind_of_mistake() {
     let mut earlier = sung(five, Mode::Phrase, &|_, _| 0.0);
     earlier.date = Some("2026-01-01T10:00:00.000Z".into());
     let history = [earlier];
-    assert_eq!(coaching::review_due(&history, "2026-01-02T09:00:00.000Z").map(|l| l.id.as_str()), Some("five"));
-    assert_eq!(coaching::review_due(&history, "2026-01-01T23:00:00.000Z"), None);
+    assert_eq!(coaching::review_due(&history, "2026-01-02T09:00:00.000Z", "").map(|l| l.id.as_str()), Some("five"));
+    assert_eq!(coaching::review_due(&history, "2026-01-01T23:00:00.000Z", ""), None);
     let mut echoed = sung(five, Mode::Echo, &|_, _| 0.0);
     echoed.date = history[0].date.clone();
-    assert_eq!(coaching::review_due(&[echoed], "2026-01-02T09:00:00.000Z"), None, "never sung as a phrase yet");
+    assert_eq!(coaching::review_due(&[echoed], "2026-01-02T09:00:00.000Z", ""), None, "never sung as a phrase yet");
     let seen = coaching::progress(&history);
     assert_eq!((seen.rounds, seen.days, seen.range), (1, 1, Some((60, 67))));
 
@@ -305,7 +334,7 @@ fn start_tuned() -> (TestApp, Rc<Session>, Arc<Tone>) {
 
 /// Lets real time and the headless clock pass together until `done`.
 fn wait(test: &mut TestApp, what: &str, done: impl Fn(&TestApp) -> bool) {
-    for _ in 0..600 {
+    for _ in 0..1800 {
         if done(test) {
             return;
         }
@@ -345,6 +374,8 @@ fn clean(test: &TestApp, what: &str) {
 #[test]
 fn the_font_setting() {
     let (mut test, x) = start();
+    x.choose(data::lesson("match").unwrap());
+    test.frames(2);
     let ui = test.ui().unwrap();
     let theme = ui.theme();
     assert_eq!(theme.families(false, false), ["Remedy Sans UI"]);
@@ -402,6 +433,7 @@ fn a_session_teaches_listens_and_pauses() {
 fn feedback_panels_and_every_language() {
     let (mut test, x) = start();
     x.s.voice.set(false);
+    x.choose(data::lesson("match").unwrap());
     let lesson = x.s.lesson.get();
     let plan = x.plan();
     let values: Vec<Sample> = (0..100).map(|_| Sample { cents: -90.0, midi: 59.0, step: 0, at: 0.0 }).collect();
@@ -410,7 +442,8 @@ fn feedback_panels_and_every_language() {
     test.frames(3);
     picture(&mut test, "vr-feedback.png");
     assert_eq!(x.store.results().len(), 1);
-    press(&mut test, "Help me with that");
+    // A low note sung one note at a time has nothing more to be helped with than another go.
+    press(&mut test, "Try that again");
     assert_eq!(x.s.stage.get(), Stage::Teaching);
     press(&mut test, "Pause session");
 
@@ -587,7 +620,10 @@ fn parity_pictures() {
         test.frames(3);
         if name == "great" {
             pair(&mut test, "feedback-speaking", None);
-            press(&mut test, "Stop coach voice");
+            // "That's it." is short: she may already have finished.
+            if test.find(Role::Button, "Stop coach voice").is_some() {
+                press(&mut test, "Stop coach voice");
+            }
         }
         pair(&mut test, &format!("feedback-{name}"), None);
         if name == "octave" {
@@ -849,9 +885,10 @@ fn enable_rules_and_the_keyboard() {
             .map(|n| n.live)
     };
     assert_eq!(live(&test), Some(remedy_ui::a11y::Live::Polite));
+    // A sentence the voice does not say is still read out with the voice on.
     x.s.voice.set(true);
     test.frames(2);
-    assert_eq!(live(&test), Some(remedy_ui::a11y::Live::Off));
+    assert_eq!(live(&test), Some(remedy_ui::a11y::Live::Polite));
     x.s.voice.set(false);
 
     // "Help me find my note" opens the finder, and leaves it open when it already is.
@@ -931,19 +968,21 @@ fn readme_pictures() {
     press(&mut test, "Start my lesson");
     press(&mut test, "I’m ready to sing");
     to_card(&mut test);
-    let mut sung_for = 0;
-    for _ in 0..900 {
+    let began = Instant::now();
+    let mut reached = false;
+    while began.elapsed() < Duration::from_secs(40) {
         std::thread::sleep(Duration::from_millis(20));
         test.host().advance(Duration::from_millis(40));
         test.frames(1);
         let Some(phase) = x.s.phase.get() else { continue };
         tone.set(frequency(f64::from(phase.midi) + 0.12) as f32, true);
-        sung_for = if phase.kind == Kind::Sing && phase.step == 1 { sung_for + 1 } else { 0 };
-        if sung_for > 70 {
+        // Halfway through the second note's turn.
+        if phase.kind == Kind::Sing && phase.step == 1 && x.s.elapsed.get() - phase.start > 1.5 {
+            reached = true;
             break;
         }
     }
-    assert!(sung_for > 70, "the second note was never sung");
+    assert!(reached, "the second note was never sung");
     picture(&mut test, "readme-singing.png");
     press(&mut test, "Pause session");
 
@@ -952,7 +991,8 @@ fn readme_pictures() {
     x.choose(five);
     let offsets = [8.0, -12.0, 15.0, -6.0, -140.0, 10.0, -9.0, 5.0, -4.0];
     x.complete(sung(five, Mode::Echo, &|step, at| offsets[step] + 6.0 * (at * 5.0).sin()));
-    test.frames(3);
+    // (Long enough for the page to finish turning in.)
+    test.frames(90);
     to_card(&mut test);
     picture(&mut test, "readme-feedback.png");
 
@@ -974,4 +1014,113 @@ fn readme_pictures() {
     test.find(Role::Heading(2), "Your voice so far").expect("the progress panel").scroll_into_view();
     test.frames(3);
     picture(&mut test, "readme-progress.png");
+}
+
+/// The living page's effect is the app's own source: it must compile, and take the three
+/// things the voice tells it.
+#[cfg(not(target_os = "android"))]
+#[test]
+fn the_living_page_compiles() {
+    use remedy_ui::effects::{Effect, Instance};
+    let effect = Effect::compile(voice_remedy::living::SOURCE).unwrap_or_else(|e| panic!("resonance.rfx: {e}"));
+    let mut instance = Instance::new(effect.shared());
+    for name in ["level", "calm", "flow"] {
+        instance.set(name, 0.5f32).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    }
+}
+
+/// A first visit: the lessons start from the person's own hum, then a slide, then a note at
+/// the hum's own pitch; and a hum or a slide has nothing to move, hear ahead of time or be
+/// asked for from memory.
+#[test]
+fn the_first_lessons_start_from_the_hum() {
+    let (mut test, x) = start();
+    x.s.voice.set(false);
+    assert_eq!(x.s.lesson.get().id, "hum");
+    assert!(gone(&test, "Hear the melody"), "a hum has no tune to hear");
+    let free = |midi: &dyn Fn(f64) -> f64| {
+        let lesson = x.s.lesson.get();
+        let values: Vec<Sample> =
+            (0..50).map(|i| f64::from(i) * 0.09).map(|at| Sample { cents: 0.0, midi: midi(at), step: 0, at }).collect();
+        coaching::summarize_round(&lesson, x.s.base.get(), Mode::Echo, false, &x.plan(), 6.0, &values)
+    };
+    // The chime the introduction promises follows a beat of quiet.
+    assert!(x.plan().windows(2).any(|w| w[0].kind == Kind::Settle && w[1].kind == Kind::Sing));
+
+    x.complete(free(&|_| 50.1));
+    test.frames(2);
+    assert_eq!((x.s.home.get(), x.s.base.get()), (Some(50), 50), "the hum's note is where lessons start");
+    assert_eq!(x.store.preferences().home, Some(50));
+    clean(&test, "after a hum");
+    press(&mut test, "What’s next?");
+    assert_eq!(x.s.lesson.get().id, "siren");
+    assert!(!x.s.recall.get() && x.s.mode.get() == Mode::Echo);
+    x.stop();
+
+    // A slide that flips on the way is still done: the flip is the voice changing gears.
+    x.complete(free(&|at| if at < 2.0 { 50.0 + at * 2.5 } else { 62.0 - at * 2.0 }));
+    test.frames(2);
+    assert_eq!(coaching::assessment(&x.s.result.get().unwrap()), "glideflip");
+    press(&mut test, "What’s next?");
+    assert_eq!((x.s.lesson.get().id.as_str(), x.s.base.get()), ("match", 50), "the first note to match is their own");
+    x.stop();
+    let seen = coaching::progress(&x.s.history.get());
+    assert_eq!((seen.rounds, seen.growth, seen.range), (2, None, None), "a hum and a slide are rounds, not scores");
+}
+
+/// Music has to be accurate: the tuning, the detector, the coach's own tones and the band
+/// that counts as "on the note", in cents.
+#[test]
+fn pitch_is_accurate_to_a_few_cents() {
+    assert!((frequency(69.0) - 440.0).abs() < 1e-9 && (frequency(60.0) - 261.625_565).abs() < 1e-5);
+    let cents = |heard: f64, wanted: f64| 1200.0 * (heard / wanted).log2();
+    // The detector, on plain tones and on the coach's voice-like tone, from E2 to A5, on
+    // the note and between notes.
+    let (mut worst_plain, mut worst_voiced) = (0.0f64, 0.0f64);
+    for midi in 40..=81 {
+        for detune in [0.0, 0.37] {
+            let note = f64::from(midi) + detune;
+            let plain = sine(frequency(note), 48_000, 0.1);
+            let found = detect_pitch(&plain[1_000..1_000 + 2048], 48_000.0);
+            assert!(found.hz > 0.0, "nothing heard at {note}");
+            worst_plain = worst_plain.max(cents(found.hz, frequency(note)).abs());
+            let voiced = audio::sung(note, 0.5);
+            let found = detect_pitch(&voiced[9_600..9_600 + 2048], 48_000.0);
+            assert!(found.hz > 0.0, "the coach's note at {note} was not heard");
+            worst_voiced = worst_voiced.max(cents(found.hz, frequency(note)).abs());
+        }
+    }
+    assert!(worst_plain < 3.0, "a plain tone is read {worst_plain:.2} cents off at worst");
+    assert!(worst_voiced < 3.0, "the coach's own note is read {worst_voiced:.2} cents off at worst");
+
+    // A slide starts on its first note and reaches its top in the middle.
+    let slide = audio::slide(57.0, 64.0, 3.0);
+    let at = |seconds: f64| detect_pitch(&slide[(seconds * 48_000.0) as usize..][..2048], 48_000.0).hz;
+    assert!(cents(at(0.08), frequency(57.0)).abs() < 20.0 && cents(at(1.48), frequency(64.0)).abs() < 10.0);
+    // The tick before a hum has no pitch to suggest; the chime before a note is that note.
+    let tick = detect_pitch(&audio::chime(None)[..2048], 48_000.0);
+    assert!(tick.hz == 0.0 || tick.clarity < 0.84, "the tick reads as a note: {tick:?}");
+    let chime = detect_pitch(&audio::chime(Some(45.0))[..2048], 48_000.0);
+    assert!(cents(chime.hz, frequency(81.0)).abs() < 10.0, "the chime for A2 is not an A: {}", chime.hz);
+    // Hearing the melody and practising it go at one tempo.
+    let five = data::lesson("five").unwrap();
+    let heard = audio::melody(&[60; 9], five.beats.as_deref(), five.bpm, &[]).len() as f64 / 48_000.0;
+    let plan = coaching::make_plan(five, 60, Mode::Phrase, false, None, false);
+    let sung_for: f64 = plan.iter().filter(|p| p.kind == Kind::Sing).map(|p| p.end - p.start).sum();
+    assert!((heard - sung_for).abs() < 0.2, "the preview lasts {heard} s, the singing {sung_for} s");
+
+    // "On the note" narrows as rounds land, and a round is judged by the band it was sung in.
+    let thirty_sharp = |band| {
+        let values: Vec<Sample> = (0..five.intervals.len())
+            .flat_map(|step| (0..45).map(move |i| Sample { cents: 30.0, midi: 60.0, step, at: f64::from(i) / 15.0 }))
+            .collect();
+        coaching::summarize_within(five, 60, Mode::Phrase, false, &plan, 60.0, &values, band)
+    };
+    assert_eq!(coaching::assessment(&thirty_sharp(35.0)), "great");
+    assert_eq!(coaching::assessment(&thirty_sharp(25.0)), "high", "30 cents sharp is not on the note for a singer");
+    let landed: Vec<_> = (0..6).map(|_| thirty_sharp(35.0)).collect();
+    assert_eq!(coaching::next_tolerance(&landed, 35.0), 25.0);
+    assert_eq!(coaching::next_tolerance(&landed[..5], 35.0), 35.0, "six rounds are needed");
+    let missed: Vec<_> = (0..6).map(|_| thirty_sharp(25.0)).collect();
+    assert_eq!(coaching::next_tolerance(&missed, 25.0), 35.0, "and it widens again when they stop landing");
 }

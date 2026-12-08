@@ -7,7 +7,19 @@ use crate::pitch::round;
 use crate::song::starting_bounds;
 
 pub const MIN_SAMPLES: usize = 20;
+/// The start of every sung note that is not measured, in seconds: the voice is still arriving.
+pub const ONSET: f64 = 0.2;
+/// How many readings make a note measured. The shortest notes in the songs last 0.6 s, which
+/// leaves four after the onset; three lets one be lost to a consonant or a breath.
+pub const MEASURED: usize = 3;
+/// How long the coach's own slide lasts when she shows one.
+pub const GLIDE_SECONDS: f64 = 3.0;
+/// How near the note counts as on it, to begin with.
 pub const CLOSE_CENTS: f64 = 35.0;
+/// The bands a learner moves through as rounds land: a beginner's, a singer's, a careful
+/// singer's. (A trained ear hears about 10 cents; a consumer microphone and a moving voice
+/// do not support asking for less than this.)
+pub const TOLERANCES: [f64; 3] = [35.0, 25.0, 18.0];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -54,8 +66,30 @@ pub fn make_plan(
         plan.push(Phase { kind, start: time, end: time + duration, step, midi });
         time += duration;
     };
+    // A hum has no note to copy: one easy turn. A slide is shown once, then tried, twice.
+    if lesson.kind == "hum" {
+        add(Kind::Prepare, 1.0, 0);
+        // The beat before a turn, which is what the chime follows.
+        add(Kind::Settle, 0.6, 0);
+        add(Kind::Sing, 5.0, 0);
+        add(Kind::Rest, 1.0, 0);
+        return plan;
+    }
+    if lesson.kind == "glide" {
+        add(Kind::Prepare, 1.5, 0);
+        add(Kind::Listen, GLIDE_SECONDS, 0);
+        for _ in 0..2 {
+            add(Kind::Settle, 1.0, 0);
+            add(Kind::Sing, 5.0, 0);
+            add(Kind::Rest, 1.5, 0);
+        }
+        return plan;
+    }
+    // "hold" is the same note as "match", held longer and so fewer times.
+    let held = lesson.id == "hold";
     let rounds = match intervals.len() {
-        _ if recall => 1,
+        _ if recall || mode == Mode::Phrase => 1,
+        1 if held => 3,
         1 => 5,
         n if n <= 5 => 2,
         _ => 1,
@@ -65,28 +99,31 @@ pub fn make_plan(
         if mode == Mode::Echo && !recall {
             for step in 0..intervals.len() {
                 add(Kind::Listen, 0.9, step);
-                add(Kind::Settle, cue_seconds.unwrap_or(0.65), step);
-                add(Kind::Sing, if gentle { 2.0 } else { 3.0 }, step);
+                // A second of quiet to hear the note inwardly before singing it.
+                add(Kind::Settle, cue_seconds.unwrap_or(1.0), step);
+                add(Kind::Sing, if gentle { 2.0 } else { 3.0 } * if held { 1.5 } else { 1.0 }, step);
                 add(Kind::Rest, if gentle { 1.4 } else { 1.0 }, step);
             }
         } else {
-            let beat = 60.0 / lesson.bpm.unwrap_or(if gentle { 50.0 } else { 60.0 });
+            // The tune's own tempo (the same one "Hear the melody" plays it at). "hold" is held.
+            let beat = 60.0 / lesson.bpm.unwrap_or(60.0) * if held { 3.0 } else { 1.0 };
             let duration =
                 |step: usize| lesson.beats.as_ref().and_then(|b| b.get(step)).copied().unwrap_or(1.0) * beat;
             if recall {
                 add(Kind::Listen, 1.2, 0);
             }
             let played = if recall { 0 } else { intervals.len() };
+            let last = intervals.len().saturating_sub(1);
             for step in 0..played {
                 add(Kind::Listen, duration(step), step);
-                if breaks(step) {
+                if breaks(step) && step < last {
                     add(Kind::Rest, 1.5, step);
                 }
             }
             add(Kind::Settle, cue_seconds.unwrap_or(1.2), 0);
             for step in 0..intervals.len() {
                 add(Kind::Sing, duration(step), step);
-                if breaks(step) {
+                if breaks(step) && step < last {
                     add(Kind::Rest, if gentle { 2.5 } else { 1.5 }, step);
                 }
             }
@@ -96,17 +133,71 @@ pub fn make_plan(
     plan
 }
 
+/// Enough was heard to say something about the round: twenty readings, or, in a round too
+/// short to give twenty (a few quick notes sung once), most of what there was to hear.
+pub fn heard_enough(r: &SingingResult) -> bool {
+    r.samples >= MIN_SAMPLES || (r.samples >= 6 && r.participation.is_some_and(|p| p >= 0.6))
+}
+
+/// The readings of one sung note, as the ones that count toward the score, each given as the
+/// centre of the voice around it. `heard` is (seconds into the turn, pitch, whether it
+/// counts); `before` is the note sung just before in the same breath, if any.
+///
+/// Three things are done, in this order, so that what is judged is whether the note was in
+/// tune and nothing else:
+/// - Readings at the start that are still nearer the note before are set aside (up to 0.45 s
+///   of them): a singer who changes note a little late is late, not out of tune.
+/// - Each reading is replaced by the middle one of itself and its neighbours, which drops a
+///   single misheard reading (an octave slip of the detector).
+/// - Each counted reading becomes the mean of the seven around it (210 ms, about one cycle of
+///   a vibrato), so a voice moving evenly around the note is judged by where it is centred.
+///
+/// Stretches separated by a gap in the voice are treated apart.
+pub fn centre_turn(heard: &[(f64, f64, bool)], target: f64, before: Option<f64>) -> Vec<(f64, f64)> {
+    let lead = before.filter(|b| (b - target).abs() >= 1.0).map_or(0, |b| {
+        heard.iter().take_while(|h| h.0 < 0.45 && (h.1 - b).abs() < (h.1 - target).abs()).count()
+    });
+    let mut out = Vec::new();
+    for stretch in heard[lead..].chunk_by(|a, b| b.0 - a.0 <= 0.1) {
+        let raw: Vec<f64> = stretch.iter().map(|h| h.1).collect();
+        let steady: Vec<f64> = (0..raw.len())
+            .map(|i| {
+                let mut near = raw[i.saturating_sub(1)..(i + 2).min(raw.len())].to_vec();
+                near.sort_by(f64::total_cmp);
+                // Of two (at an edge), the one that is this reading's own.
+                if near.len() == 2 { raw[i] } else { near[near.len() / 2] }
+            })
+            .collect();
+        // Two misreadings in a row (an octave slip of the detector) pass the median of three:
+        // readings half an octave or more from where the stretch sat stay out of the mean.
+        let mut sorted = steady.clone();
+        sorted.sort_by(f64::total_cmp);
+        let middle = sorted.get(sorted.len() / 2).copied().unwrap_or(0.0);
+        for (i, h) in stretch.iter().enumerate().filter(|(_, h)| h.2) {
+            let around: Vec<f64> = steady[i.saturating_sub(3)..(i + 4).min(steady.len())]
+                .iter()
+                .copied()
+                .filter(|v| (v - middle).abs() < 6.0)
+                .collect();
+            if !around.is_empty() {
+                out.push((h.0, around.iter().sum::<f64>() / around.len() as f64));
+            }
+        }
+    }
+    out
+}
+
 pub fn phase_at(plan: &[Phase], seconds: f64) -> Option<(usize, Phase)> {
     plan.iter().copied().enumerate().find(|(_, p)| seconds >= p.start && seconds < p.end)
 }
 
 pub fn can_measure(phase: Option<Phase>, seconds: f64) -> bool {
-    phase.is_some_and(|p| p.kind == Kind::Sing && seconds >= p.start + 0.25)
+    phase.is_some_and(|p| p.kind == Kind::Sing && seconds >= p.start + ONSET)
 }
 
 pub fn participation(plan: &[Phase], samples: usize) -> f64 {
     let available: f64 =
-        plan.iter().filter(|p| p.kind == Kind::Sing).map(|p| (p.end - p.start - 0.25).max(0.0)).sum();
+        plan.iter().filter(|p| p.kind == Kind::Sing).map(|p| (p.end - p.start - ONSET).max(0.0)).sum();
     if available > 0.0 { (samples as f64 * 0.09 / available).min(1.0) } else { 0.0 }
 }
 
@@ -159,11 +250,36 @@ pub struct NoteReview {
     pub last: Option<f64>,
 }
 
-fn close_percent(cents: &[f64]) -> f64 {
-    round(100.0 * cents.iter().filter(|c| c.abs() <= CLOSE_CENTS).count() as f64 / cents.len() as f64)
+fn close_percent(cents: &[f64], tolerance: f64) -> f64 {
+    round(100.0 * cents.iter().filter(|c| c.abs() <= tolerance).count() as f64 / cents.len() as f64)
 }
 
-pub fn review_notes(intervals: &[i32], base: i32, values: &[Sample]) -> Vec<NoteReview> {
+/// The band to ask for next, from the latest rounds sung at the band `now`: five of six on
+/// the note and it narrows a step; one of six or none and it widens again.
+pub fn next_tolerance(results: &[SingingResult], now: f64) -> f64 {
+    let at = TOLERANCES.iter().position(|t| (t - now).abs() < 0.5).unwrap_or(0);
+    // Newest first, and only back to where the band last changed: a band just arrived at
+    // starts its count afresh.
+    let recent: Vec<bool> = results
+        .iter()
+        .filter(|r| r.accuracy.is_some() && r.samples >= MIN_SAMPLES)
+        .take_while(|r| (r.tolerance() - now).abs() < 0.5)
+        .take(6)
+        .map(|r| assessment(r) == "great")
+        .collect();
+    let landed = recent.iter().filter(|&&on| on).count();
+    if recent.len() < 6 {
+        now
+    } else if landed >= 5 && recent[0] {
+        TOLERANCES[(at + 1).min(TOLERANCES.len() - 1)]
+    } else if landed <= 1 {
+        TOLERANCES[at.saturating_sub(1)]
+    } else {
+        now
+    }
+}
+
+pub fn review_notes(intervals: &[i32], base: i32, values: &[Sample], tolerance: f64) -> Vec<NoteReview> {
     intervals
         .iter()
         .enumerate()
@@ -171,14 +287,14 @@ pub fn review_notes(intervals: &[i32], base: i32, values: &[Sample]) -> Vec<Note
             let mut heard: Vec<&Sample> = values.iter().filter(|v| v.step == step).collect();
             heard.sort_by(|a, b| a.at.total_cmp(&b.at));
             let cents: Vec<f64> = heard.iter().map(|v| v.cents).collect();
-            let enough = cents.len() >= 4;
+            let enough = cents.len() >= MEASURED;
             let third = cents.len() / 3;
             let ends = cents.len() >= 6;
             NoteReview {
                 step,
                 midi: base + interval,
                 samples: cents.len(),
-                accuracy: enough.then(|| close_percent(&cents)),
+                accuracy: enough.then(|| close_percent(&cents, tolerance)),
                 offset: enough.then(|| round(median(&cents))),
                 first: ends.then(|| round(median(&cents[..third]))),
                 last: ends.then(|| round(median(&cents[cents.len() - third..]))),
@@ -221,9 +337,35 @@ pub struct SingingResult {
     /// Sung from memory: only the first note was played.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub recall: bool,
+    /// For a round with no note to copy (a hum, a slide): how far the voice travelled, in
+    /// semitones, leaving out the outermost twentieth at each end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<f64>,
+    /// In a slide: how many times the voice jumped instead of sliding (a change of register,
+    /// or the microphone mishearing an octave).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub flips: usize,
+    /// The note a hum rested on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<i32>,
+    /// How near the note counted as on it in this round, in cents, when narrower than the
+    /// beginner's band (`TOLERANCES`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub band: Option<f64>,
 }
 
-/// Scores a round of `lesson` sung from `base`.
+impl SingingResult {
+    /// How near the note counted as on it in this round.
+    pub fn tolerance(&self) -> f64 {
+        self.band.unwrap_or(CLOSE_CENTS)
+    }
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+/// Scores a round of `lesson` sung from `base`, with the beginner's band.
 pub fn summarize_round(
     lesson: &Lesson,
     base: i32,
@@ -233,8 +375,26 @@ pub fn summarize_round(
     seconds: f64,
     values: &[Sample],
 ) -> SingingResult {
-    let notes = review_notes(&lesson.intervals, base, values);
-    let measured = notes.iter().filter(|n| n.samples >= 4).count();
+    summarize_within(lesson, base, mode, gentle, plan, seconds, values, CLOSE_CENTS)
+}
+
+/// Scores a round of `lesson` sung from `base`, counting within `tolerance` cents as on the note.
+#[allow(clippy::too_many_arguments)]
+pub fn summarize_within(
+    lesson: &Lesson,
+    base: i32,
+    mode: Mode,
+    gentle: bool,
+    plan: &[Phase],
+    seconds: f64,
+    values: &[Sample],
+    tolerance: f64,
+) -> SingingResult {
+    if lesson.free() {
+        return summarize_free(lesson, base, plan, seconds, values);
+    }
+    let notes = review_notes(&lesson.intervals, base, values, tolerance);
+    let measured = notes.iter().filter(|n| n.samples >= MEASURED).count();
     let mut r = SingingResult {
         exercise: lesson.id.clone(),
         seconds: round(seconds),
@@ -252,7 +412,8 @@ pub fn summarize_round(
         let cents: Vec<f64> = values.iter().map(|v| v.cents).collect();
         let mean = cents.iter().sum::<f64>() / cents.len() as f64;
         let spread = cents.iter().map(|c| (c - mean).powi(2)).sum::<f64>() / cents.len() as f64;
-        r.accuracy = Some(close_percent(&cents));
+        r.accuracy = Some(close_percent(&cents, tolerance));
+        r.band = (tolerance < CLOSE_CENTS).then_some(tolerance);
         r.offset = Some(round(median(&cents)));
         r.steadiness = Some(round(spread.sqrt()));
         r.low = values.iter().map(|v| v.midi).reduce(f64::min);
@@ -261,34 +422,93 @@ pub fn summarize_round(
     r
 }
 
+/// A round with no note to copy: where the voice sat and how far it travelled.
+fn summarize_free(lesson: &Lesson, base: i32, plan: &[Phase], seconds: f64, values: &[Sample]) -> SingingResult {
+    let mut r = SingingResult {
+        exercise: lesson.id.clone(),
+        seconds: round(seconds),
+        samples: values.len(),
+        base,
+        coverage: Some(1.0),
+        voiced_seconds: round(values.len() as f64 * 0.09 * 10.0) / 10.0,
+        participation: Some(participation(plan, values.len())),
+        ..SingingResult::default()
+    };
+    if values.is_empty() {
+        return r;
+    }
+    let mut sorted: Vec<f64> = values.iter().map(|v| v.midi).collect();
+    sorted.sort_by(f64::total_cmp);
+    let edge = sorted.len() / 20;
+    let middle = median(&sorted);
+    let spread = sorted.iter().map(|m| ((m - middle) * 100.0).powi(2)).sum::<f64>() / sorted.len() as f64;
+    r.low = sorted.first().copied();
+    r.high = sorted.last().copied();
+    r.span = Some(round((sorted[sorted.len() - 1 - edge] - sorted[edge]) * 10.0) / 10.0);
+    r.steadiness = Some(round(spread.sqrt()));
+    // Readings next to each other in time that are far apart in pitch: a jump, not a slide.
+    r.flips = values
+        .windows(2)
+        .filter(|w| w[0].step == w[1].step && (0.0..0.2).contains(&(w[1].at - w[0].at)) && (w[1].midi - w[0].midi).abs() > 2.5)
+        .count();
+    if lesson.kind == "hum" {
+        r.home = comfortable_note(&sorted);
+    }
+    r
+}
+
 /// What the coach concludes: the key of the spoken clip and of the `assess.*` text.
 pub fn assessment(r: &SingingResult) -> &'static str {
-    let offset = r.offset.unwrap_or(0.0);
-    if r.samples < MIN_SAMPLES {
+    // Whether it was low or high is asked of the notes, not of the readings: a long note sung
+    // right must not hide four quick ones sung flat.
+    let offset = typical_offset(r);
+    if !heard_enough(r) {
         "no-signal"
+    } else if let Some(span) = r.span {
+        // No note was asked for, so nothing here is right or wrong pitch.
+        if r.exercise == "hum" {
+            if r.home.is_some() { "humfound" } else { "humwander" }
+        } else if span < 4.0 {
+            "glideshort"
+        } else if r.flips > 0 {
+            "glideflip"
+        } else {
+            "glidesmooth"
+        }
     } else if r.coverage.is_some_and(|c| c < 0.6) || r.participation.is_some_and(|p| p < 0.45) {
         "coverage"
-    } else if offset.abs() > 700.0 {
-        "octave"
     } else if !r.exercise.contains(DRILL) && trouble_note(r).is_some() {
-        // Before "great": a teacher does not wave a plainly wrong note through because the
-        // rest was close. Not inside a drill, which is already the two notes on their own.
+        // Before anything else: a teacher does not wave a plainly wrong note through because
+        // the rest was close. Not inside a drill, which is already the two notes on their own.
         "note"
     } else if r.accuracy.unwrap_or(0.0) >= 75.0 {
         "great"
     } else if key_shift(r).is_some() {
         "key"
+    } else if r.offset.unwrap_or(0.0).abs() > 200.0 {
+        // More than a tone away and not the tune in another key: "a little under" would not
+        // be true. Find where the voice sits.
+        "octave"
     } else if narrow_leaps(r) {
         "leaps"
-    } else if let Some(held) = how_notes_were_held(r) {
-        held
-    } else if offset < -35.0 {
+    } else if notes_sank(r) {
+        "sink"
+    // (From half the band: a round centred there that still was not "great" was under or over
+    // the note, not wandering about it.)
+    } else if offset < -r.tolerance() / 2.0 {
         "low"
-    } else if offset > 35.0 {
+    } else if offset > r.tolerance() / 2.0 {
         "high"
     } else {
         "steady"
     }
+}
+
+/// Where the round typically sat against its notes, in cents: the middle of the notes' own
+/// offsets when there are several, else of all the readings.
+fn typical_offset(r: &SingingResult) -> f64 {
+    let notes: Vec<f64> = r.notes.iter().filter_map(|n| n.offset).collect();
+    if notes.len() >= 2 { median(&notes) } else { r.offset.unwrap_or(0.0) }
 }
 
 /// The measured notes: (target, typical offset in cents, frames heard).
@@ -304,12 +524,12 @@ fn distinct_pitches(notes: &[(i32, f64, usize)]) -> Vec<i32> {
 }
 
 /// The semitones by which the whole tune was sung away from the reference with its shape
-/// kept: the right tune in another key. A tune needs three different notes to have a shape,
+/// kept: the right tune in another key. A tune needs two different notes to have a shape,
 /// and within a semitone and a half the plain "a little low" is the better advice.
 pub fn key_shift(r: &SingingResult) -> Option<i32> {
     let notes = measured(r);
     let offset = r.offset?;
-    if distinct_pitches(&notes).len() < 3 || !(150.0..=700.0).contains(&offset.abs()) {
+    if distinct_pitches(&notes).len() < 2 || !(150.0..=700.0).contains(&offset.abs()) {
         return None;
     }
     let shift = round(offset / 100.0);
@@ -318,18 +538,29 @@ pub fn key_shift(r: &SingingResult) -> Option<i32> {
     (near as f64 >= 0.8 * total as f64).then_some(shift as i32)
 }
 
-/// The one note that went plainly wrong in a round whose other notes were close: heard for
-/// at least six frames (half a second), mostly off, and typically more than 50 cents away.
+/// The one note that went plainly wrong in a round whose other notes were close: counted in
+/// at least four readings (or more than 80 cents away), mostly off, and typically more than
+/// 50 cents away.
 /// A quick note with a frame or two astray is not that.
 pub fn trouble_note(r: &SingingResult) -> Option<usize> {
-    let scored: Vec<(&NoteReview, f64)> = r.notes.iter().filter_map(|n| n.accuracy.map(|a| (n, a))).collect();
-    if scored.len() < 3 || scored.iter().all(|s| s.0.midi == scored[0].0.midi) {
+    let scored: Vec<&NoteReview> = r.notes.iter().filter(|n| n.accuracy.is_some()).collect();
+    if scored.len() < 3 || scored.iter().all(|n| n.midi == scored[0].midi) {
         return None;
     }
-    let (worst, accuracy) = scored.iter().copied().min_by(|a, b| a.1.total_cmp(&b.1))?;
-    let others = (scored.iter().map(|s| s.1).sum::<f64>() - accuracy) / (scored.len() - 1) as f64;
-    let plain = accuracy < 50.0 && worst.samples >= 6 && worst.offset.is_some_and(|o| o.abs() > 50.0);
-    (plain && others >= 75.0).then_some(worst.step)
+    // Plainly wrong: mostly off, typically more than 50 cents away, and either heard in four
+    // readings (each is already the centre of the voice around it) or so far off that three
+    // leave no doubt. A note is judged on its own, so a short one cannot hide among long ones.
+    let wrong = |n: &&NoteReview| {
+        let off = n.offset.map_or(0.0, f64::abs);
+        n.accuracy.unwrap_or(100.0) < 50.0 && off > 50.0 && (n.samples >= 4 || off > 80.0)
+    };
+    let (bad, fine): (Vec<&NoteReview>, Vec<&NoteReview>) = scored.iter().copied().partition(wrong);
+    let well = fine.iter().map(|n| n.accuracy.unwrap_or(0.0)).sum::<f64>() / fine.len().max(1) as f64;
+    // The rest of the round has to have been sung: at least as many notes right as wrong.
+    if bad.is_empty() || fine.len() < bad.len() || well < 75.0 {
+        return None;
+    }
+    bad.iter().min_by(|a, b| a.accuracy.unwrap_or(0.0).total_cmp(&b.accuracy.unwrap_or(0.0))).map(|n| n.step)
 }
 
 /// The voice moved the right way but not far enough: the tune's upper notes were sung flat
@@ -358,24 +589,58 @@ pub fn narrow_leaps(r: &SingingResult) -> bool {
     slope <= -20.0 && slope * f64::from(high - low) <= -70.0 && lean(true) <= -20.0 && lean(false) >= 20.0
 }
 
-/// How the notes were held, when at least half of the tune's notes agree: "settle" (found
-/// only after a moment of searching) or "sink" (started in place, then fell). Only for rounds
-/// sung one note at a time: there each note has seconds of its own, while in a connected
-/// phrase a singer a little behind the beat would look like someone searching for every note.
-fn how_notes_were_held(r: &SingingResult) -> Option<&'static str> {
+/// At least half of the tune's notes started in place and then fell. Only for rounds sung one
+/// note at a time, where each note has seconds of its own. (A note found only after a moment
+/// of searching is not counted against anyone: untrained singers normally take longer to
+/// settle on a pitch, and it shortens with practice on its own.)
+fn notes_sank(r: &SingingResult) -> bool {
     if r.mode != Mode::Echo || r.recall {
+        return false;
+    }
+    let sunk = r
+        .notes
+        .iter()
+        .filter_map(|n| n.first.zip(n.last))
+        .filter(|e| e.0.abs() <= r.tolerance() && e.1 < -r.tolerance())
+        .count();
+    sunk > 0 && sunk * 2 >= r.notes.len()
+}
+
+/// The part of a round that went right, to be said before the one thing to change: the
+/// start, the top note or the ending. None when there is no part to single out.
+pub fn best_moment(r: &SingingResult) -> Option<&'static str> {
+    let close = |n: &NoteReview| n.accuracy.is_some_and(|a| a >= 75.0);
+    let (first, last) = (r.notes.first()?, r.notes.last()?);
+    if r.notes.len() < 2 {
         return None;
     }
-    let ends: Vec<(f64, f64)> = r.notes.iter().filter_map(|n| n.first.zip(n.last)).collect();
-    let half = |n: usize| n > 0 && n * 2 >= r.notes.len();
-    let late = ends.iter().filter(|e| e.0.abs() > CLOSE_CENTS && e.1.abs() <= CLOSE_CENTS).count();
-    let sunk = ends.iter().filter(|e| e.0.abs() <= CLOSE_CENTS && e.1 < -CLOSE_CENTS).count();
-    if half(late) {
-        Some("settle")
-    } else if half(sunk) {
-        Some("sink")
+    // The top note is one thing to point at only when one note is the highest.
+    let highest = r.notes.iter().map(|n| n.midi).max()?;
+    let mut tops = r.notes.iter().filter(|n| n.midi == highest);
+    let top = tops.next().filter(|_| tops.next().is_none() && highest > first.midi.min(last.midi));
+    if close(first) {
+        Some("goodstart")
+    } else if top.is_some_and(close) {
+        Some("goodtop")
+    } else if close(last) {
+        Some("goodend")
     } else {
         None
+    }
+}
+
+/// What the coach says after a round, as clips in order: at most what went right, then one
+/// thing to do. `turn` (how many rounds have been kept) picks among the ways of saying
+/// "that's it", so the same words do not come every time.
+pub fn feedback(r: &SingingResult, intervals: &[i32], turn: usize) -> Vec<&'static str> {
+    if let Some(base) = octave_adjustment(r, intervals) {
+        return vec![if base < r.base { "octavelower" } else { "octavehigher" }];
+    }
+    match assessment(r) {
+        "great" => vec![["great", "great2", "great3"][(turn + r.samples) % 3]],
+        // (Not before "it drifts down" or the leaps: those begin with what went right.)
+        cue @ ("low" | "high" | "steady") => best_moment(r).into_iter().chain([cue]).collect(),
+        other => vec![other],
     }
 }
 
@@ -429,7 +694,7 @@ pub fn widest_leap(intervals: &[i32]) -> usize {
 pub fn sung_range(results: &[SingingResult]) -> Option<(i32, i32)> {
     let mut notes: Vec<i32> = results
         .iter()
-        .filter(|r| r.samples >= MIN_SAMPLES)
+        .filter(|r| r.samples >= MIN_SAMPLES && !r.notes.is_empty())
         .take(12)
         .flat_map(|r| &r.notes)
         .filter(|n| n.accuracy.is_some_and(|a| a >= 75.0))
@@ -469,17 +734,19 @@ fn day(r: &SingingResult) -> Option<&str> {
     r.date.as_deref().map(|d| d.get(..10).unwrap_or(d))
 }
 
-/// The tune to sing from memory before anything new: a short tune (not a whole song, not a
-/// one-pitch pattern) already sung well as a connected phrase before today, the one left
-/// alone the longest. Nothing once a round has been sung today.
+/// The tune to sing from memory before anything new ("what stayed from last time"): the
+/// short tune most lately practised among those already sung well as a connected phrase,
+/// leaving out whole songs, one-pitch patterns and the lesson the person is on. Nothing once
+/// a round has been sung today.
 // shortcut: days are UTC days, so "today" turns over at UTC midnight; use the local date if
 // the engine ever gives one.
-pub fn review_due(results: &[SingingResult], today: &str) -> Option<&'static Lesson> {
+pub fn review_due(results: &[SingingResult], today: &str, current: &str) -> Option<&'static Lesson> {
     if results.iter().any(|r| day(r) == Some(today.get(..10).unwrap_or(today))) {
         return None;
     }
     let mut due: Option<(&'static Lesson, usize)> = None;
-    for lesson in data::lessons().iter().filter(|l| l.is_tune() && !l.whole_song) {
+    let short = |l: &&Lesson| l.is_tune() && !l.whole_song && l.id != "song" && !l.free() && l.id != current;
+    for lesson in data::lessons().iter().filter(short) {
         let Some(latest) = results.iter().position(|r| r.exercise == lesson.id) else { continue };
         let sung_well = results.iter().any(|r| {
             r.exercise == lesson.id
@@ -487,7 +754,7 @@ pub fn review_due(results: &[SingingResult], today: &str) -> Option<&'static Les
                 && r.samples >= MIN_SAMPLES
                 && r.accuracy.unwrap_or(0.0) >= 75.0
         });
-        if sung_well && due.is_none_or(|d| latest > d.1) {
+        if sung_well && due.is_none_or(|d| latest < d.1) {
             due = Some((lesson, latest));
         }
     }
@@ -517,8 +784,10 @@ pub fn progress(results: &[SingingResult]) -> Progress {
     let share = |rounds: &[&SingingResult]| {
         rounds.iter().map(|r| r.accuracy.unwrap_or(0.0)).sum::<f64>() / rounds.len().max(1) as f64
     };
-    // Newest first, as the history is kept.
-    let growth = (rounds.len() >= 10).then(|| (share(&rounds[rounds.len() - 5..]), share(&rounds[..5])));
+    // Newest first, as the history is kept. Only rounds that had notes to be close to: a hum
+    // or a slide has no share of close singing.
+    let scored: Vec<&SingingResult> = rounds.iter().copied().filter(|r| r.accuracy.is_some()).collect();
+    let growth = (scored.len() >= 10).then(|| (share(&scored[scored.len() - 5..]), share(&scored[..5])));
     let (mut steps, mut leaps) = (Vec::new(), Vec::new());
     for r in &rounds {
         for pair in r.notes.windows(2) {
@@ -563,7 +832,7 @@ pub fn octave_adjustment(r: &SingingResult, intervals: &[i32]) -> Option<i32> {
     let notes: Vec<(f64, usize)> = r
         .notes
         .iter()
-        .filter(|n| n.samples >= 4)
+        .filter(|n| n.samples >= MEASURED)
         .filter_map(|n| n.offset.map(|o| (o, n.samples)))
         .collect();
     let total: usize = notes.iter().map(|n| n.1).sum();
@@ -589,6 +858,13 @@ pub fn place_starting_note(heard: i32, intervals: &[i32]) -> (i32, i32, bool) {
 }
 
 pub fn ready_for_next(id: &str, results: &[SingingResult]) -> bool {
+    if data::lesson(id).is_some_and(Lesson::free) {
+        // Done once it has gone well, and for anyone who was already singing tunes before
+        // these two lessons existed.
+        return results.iter().any(|r| {
+            r.accuracy.is_some() || (r.exercise == id && matches!(assessment(r), "humfound" | "glidesmooth" | "glideflip"))
+        });
+    }
     let whole = id == "song" || data::lesson(id).is_some_and(|l| l.whole_song);
     results
         .iter()

@@ -60,7 +60,9 @@ export const songLessons: Lesson[] = teachingSongs.flatMap(song=>{
     ...song.lines.map((line,i)=>({...common,id:song.id+'-'+(i+1),title:song.title+' · line '+(i+1),label:'Line '+(i+1)+' of '+song.lines.length,minutes:'1–2 min',tag:'SONG PRACTICE',
       description:'Learn this line: '+line.words.split('- ').join('')+'.',intervals:line.notes,beats:line.beats,lyrics:line.words.split(' ')})),
     {...common,id:song.id+'-whole',wholeSong:true,coachKey:song.melodyOnly?'joywhole':'songverse',title:song.title+(song.melodyOnly?' · whole theme':' · whole verse'),label:'Put the lines together',minutes:'2 min',tag:'WHOLE VERSE',
-      description:song.melodyOnly?'Sing the opening theme on doo with breathing spaces between lines.':'Sing the complete first verse with breathing spaces between lines.',intervals:song.lines.flatMap(l=>l.notes),beats:song.lines.flatMap(l=>l.beats),lyrics:song.lines.flatMap(l=>l.words.split(' ')),phraseBreaks:breaks},
+      description:song.melodyOnly?'Sing the opening theme on doo with breathing spaces between lines.':'Sing the complete first verse with breathing spaces between lines.',intervals:song.lines.flatMap(l=>l.notes),beats:song.lines.flatMap(l=>l.beats),lyrics:song.lines.flatMap(l=>l.words.split(' ')),
+      // Mary's third line ends on the pickup "its": the breath belongs before it, after "lamb".
+      phraseBreaks:song.id==='mary'?breaks.map((b,i)=>i===2?b-1:b):breaks},
   ]
 })
 

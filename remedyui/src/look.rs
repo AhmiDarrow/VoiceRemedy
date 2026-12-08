@@ -4,38 +4,18 @@
 
 use remedy_ui::core::{Color, Insets};
 use remedy_ui::style::{
-    BorderEdge, BorderSide, LetterSpacing, LineHeight, Shadow, States, StylePatch, StyleSheet, TextAlign, Theme,
+    BorderEdge, BorderSide, LetterSpacing, LineHeight, States, StylePatch, StyleSheet, Theme,
 };
 use remedy_ui::themes::{self, ThemeChoice};
 
-/// (token, color) from coach.css.
-const COLORS: [(&str, &str); 26] = [
-    ("vr-title", "#393144"),
-    ("vr-caption", "#44384e"),
-    ("vr-presence", "#80708f"),
-    ("vr-presence-light", "#f0e9f7"),
-    ("vr-presence-deep", "#dfd1e7"),
-    ("vr-halo", "#f1eaf6"),
-    ("vr-hearing", "#427265"),
-    ("vr-hearing-light", "#e6f4ee"),
-    ("vr-hearing-deep", "#b9dccc"),
-    ("vr-listen-bg", "#f5f4f6"),
-    ("vr-bars", "#9c8dac"),
-    ("vr-progress", "#9680a7"),
-    ("vr-heard-bg", "#f3f0f6"),
-    ("vr-heard", "#6f5f7b"),
-    ("vr-error-bg", "#fbefeb"),
-    ("vr-pill-bg", "#f2edf5"),
-    ("vr-chip-bg", "#f5f1f7"),
-    ("vr-request-line", "#ded6e1"),
-    ("vr-request", "#75677e"),
-    ("vr-rule", "#e2dce4"),
-    ("vr-import-line", "#ddd4e1"),
-    ("vr-input-line", "#c8b9d1"),
-    ("vr-finder-bg", "#ede7f0"),
-    ("vr-finder", "#4d3e59"),
-    ("vr-finder-line", "#d5c6df"),
-    ("vr-finder-primary", "#cbb7d9"),
+/// The page's colours: paper, two inks, a hairline, and the one second colour, which marks the
+/// notes to be sung and nothing else (as the red of a two-colour music book does).
+const COLORS: [(&str, &str); 5] = [
+    ("vr-paper", "#f6f4f0"),
+    ("vr-ink", "#1c1a17"),
+    ("vr-ink2", "#5f5a52"),
+    ("vr-rule", "#d6d0c6"),
+    ("vr-target", "#b5451f"),
 ];
 
 fn hex(s: &str) -> Color {
@@ -60,14 +40,14 @@ pub fn theme(font: &str) -> Theme {
     t.name = "VoiceRemedy".into();
     let c = &mut t.colors;
     c.bg = hex("#f6f4f0");
-    c.panel = hex("#ffffff");
-    c.card = hex("#fffdfb");
-    c.text = hex("#302e3d");
-    c.muted = hex("#75677e");
-    c.accent = hex("#796288");
-    c.on_accent = hex("#ffffff");
-    c.danger = hex("#94443e");
-    c.line = Some(hex("#e5e0e6"));
+    c.panel = hex("#fffdf9");
+    c.card = hex("#f6f4f0");
+    c.text = hex("#1c1a17");
+    c.muted = hex("#5f5a52");
+    c.accent = hex("#1c1a17");
+    c.on_accent = hex("#f6f4f0");
+    c.danger = hex("#8f2f25");
+    c.line = Some(hex("#d6d0c6"));
     for (name, value) in COLORS {
         c.custom.insert(name.into(), hex(value));
     }
@@ -76,9 +56,9 @@ pub fn theme(font: &str) -> Theme {
     t.font_families.dedup();
     t.heading_families.clear();
     t.mono_families = vec!["AhmiPrint".to_owned(), FONTS[0].1.to_owned()];
-    t.radii.small = 8.0;
-    t.radii.medium = 13.0;
-    t.radii.large = 28.0;
+    t.radii.small = 4.0;
+    t.radii.medium = 5.0;
+    t.radii.large = 6.0;
     t
 }
 
@@ -86,194 +66,117 @@ fn tok(t: &Theme, name: &str) -> Color {
     t.colors.custom.get(name).copied().unwrap_or(t.colors.text)
 }
 
-fn line(width: f32, color: Color) -> BorderSide {
-    BorderSide::new(width, color)
-}
-
 /// The widget sheet plus the coach's own rules.
+///
+/// The page is set like print: paper, ink, a secondary ink, hairlines, and one second colour
+/// that is used for the notes to be sung and nothing else. Text sits on a left edge at five
+/// sizes and two weights; nothing is centred, boxed for decoration, shaded or rounded beyond
+/// what a control needs to read as one.
 pub fn sheet(t: &Theme) -> StyleSheet {
     let mut s = themes::sheet(t);
     let c = &t.colors;
-    let d = t.derive();
-    let muted = d.muted;
-    let display = |size: f32| StylePatch::new().heading(true).weight(400.0).text_size(size);
+    let (ink, ink2, hair, paper) = (tok(t, "vr-ink"), tok(t, "vr-ink2"), tok(t, "vr-rule"), tok(t, "vr-paper"));
+    // The scale: 13, 16, 22, 34 and 64 (48 on a phone); regular and semibold.
     let text = |size: f32| StylePatch::new().text_size(size).weight(400.0);
-    let center = |p: StylePatch| p.text_align(TextAlign::Center);
+    let strong = |size: f32| StylePatch::new().text_size(size).weight(600.0);
+    let head = |size: f32| StylePatch::new().heading(true).text_size(size).weight(600.0).foreground(ink);
     let mut rule = |w: &'static str, v: &'static str, st: States, p: StylePatch| s.rule(w, Some(v), st, p);
     let none = States::NONE;
+    let under = |color: Color| BorderSide::new(1.0, color);
 
     // Page frame.
-    rule(
-        "row",
-        "vr_header",
-        none,
-        StylePatch::new()
-            .padding(Insets::symmetric(27.0, 35.0))
-            .border_side(BorderEdge::Bottom, line(1.0, hex("#e3dfdf"))),
-    );
-    rule("row", "vr_header_narrow", none, StylePatch::new().padding(Insets::symmetric(18.0, 22.0)).border_side(BorderEdge::Bottom, line(1.0, hex("#e3dfdf"))));
-    rule("label", "vr_brand", none, text(20.0).foreground(hex("#383342")).letter_spacing(LetterSpacing::Px(-0.7)));
-    rule("label", "vr_tagline", none, text(12.0).foreground(muted));
-    rule("icon_button", "vr_header", none, StylePatch::new().background(Color::TRANSPARENT).border(Color::TRANSPARENT).foreground(hex("#72657e")).padding(Insets::all(10.0)));
-    rule("icon_button", "vr_header", States::HOVER, StylePatch::new().background(tok(t, "vr-pill-bg")));
+    rule("row", "vr_header", none, StylePatch::new().padding(Insets::symmetric(14.0, 0.0)).border_side(BorderEdge::Bottom, under(hair)));
+    rule("label", "vr_brand", none, strong(16.0).foreground(ink));
+    rule("icon_button", "vr_header", none, StylePatch::new().background(Color::TRANSPARENT).border(Color::TRANSPARENT).foreground(ink2).radius(5.0).padding(Insets::all(10.0)));
+    rule("icon_button", "vr_header", States::HOVER, StylePatch::new().foreground(ink));
 
-    // Intro.
-    rule("label", "vr_kicker", none, center(text(10.0).foreground(muted).letter_spacing(LetterSpacing::Px(2.1))));
-    rule("heading", "vr_title", none, center(display(44.0).foreground(tok(t, "vr-title")).letter_spacing(LetterSpacing::Px(-1.3))));
-    rule("heading", "vr_title_narrow", none, center(display(34.0).foreground(tok(t, "vr-title")).letter_spacing(LetterSpacing::Px(-1.3))));
-    rule("label", "vr_intro", none, center(text(13.0).foreground(muted).line_height(LineHeight::Relative(1.7))));
-    rule("label", "vr_intro_narrow", none, center(text(12.0).foreground(muted).line_height(LineHeight::Relative(1.7))));
+    // The lesson.
+    rule("column", "vr_stage", none, StylePatch::new().padding(Insets { top: 26.0, ..Insets::ZERO }));
+    rule("heading", "vr_topic", none, head(22.0));
+    rule("heading", "vr_topic_narrow", none, head(20.0));
+    rule("label", "vr_topic_small", none, text(13.0).foreground(ink2));
+    rule("label", "vr_caption", none, text(22.0).foreground(ink).line_height(LineHeight::Relative(1.45)));
+    rule("label", "vr_caption_narrow", none, text(20.0).foreground(ink).line_height(LineHeight::Relative(1.45)));
+    rule("heading", "vr_instruction", none, head(64.0).letter_spacing(LetterSpacing::Px(-1.5)).line_height(LineHeight::Relative(1.1)));
+    rule("heading", "vr_instruction_narrow", none, head(48.0).letter_spacing(LetterSpacing::Px(-1.0)).line_height(LineHeight::Relative(1.1)));
+    rule("label", "vr_state", none, text(13.0).foreground(ink2));
+    rule("label", "vr_direction", none, strong(16.0).foreground(ink));
+    // The word being sung is marked without changing its size, so the words never move.
+    rule("label", "vr_word", none, text(16.0).foreground(ink2).border_side(BorderEdge::Bottom, BorderSide::new(2.0, Color::TRANSPARENT)));
+    rule("label", "vr_word", States::SELECTED, StylePatch::new().foreground(ink).border_side(BorderEdge::Bottom, BorderSide::new(2.0, ink)));
+    rule("label", "vr_privacy", none, text(13.0).foreground(ink2).line_height(LineHeight::Relative(1.6)));
+    rule("label", "vr_error", none, text(13.0).foreground(c.danger).padding(Insets { start: 12.0, ..Insets::ZERO }).border_side(BorderEdge::Start, BorderSide::new(3.0, c.danger)).line_height(LineHeight::Relative(1.6)));
+    rule("row", "vr_tools", none, StylePatch::new());
+    rule("column", "vr_actions_sticky", none, StylePatch::new().background(paper.with_alpha(0.96)).padding(Insets::symmetric(8.0, 0.0)).sticky(remedy_ui::style::StickyInsets::bottom(8.0)));
 
-    // The conversation card.
-    let card = StylePatch::new()
-        .background(c.card)
-        .border(hex("#e5e0e6"))
-        .border_width(1.0)
-        .radius(28.0)
-        .padding(Insets { top: 32.0, bottom: 23.0, start: 44.0, end: 44.0 })
-        .shadow(Shadow::new(0.0, 15.0, 50.0, hex("#4f3a66").with_alpha(0.063)));
-    rule("card", "vr_conversation", none, card.clone());
-    rule("card", "vr_conversation_narrow", none, card.radius(23.0).padding(Insets { top: 26.0, bottom: 21.0, start: 22.0, end: 22.0 }));
-    rule("label", "vr_coach", none, text(9.0).foreground(muted).letter_spacing(LetterSpacing::Px(1.6)));
-    rule(
-        "label",
-        "vr_presence",
-        none,
-        text(11.0).foreground(muted).padding(Insets { start: 12.0, ..Insets::ZERO }).border_side(BorderEdge::Start, line(1.0, hex("#dcd5df"))),
-    );
-    rule("label", "vr_caption", none, center(display(23.0).foreground(tok(t, "vr-caption")).line_height(LineHeight::Relative(1.55))));
-    rule("label", "vr_caption_narrow", none, center(display(21.0).foreground(tok(t, "vr-caption")).line_height(LineHeight::Relative(1.55))));
-    rule("label", "vr_state", none, center(text(12.0).foreground(muted)));
-    rule("label", "vr_topic", none, text(11.0).foreground(muted));
-    rule("label", "vr_topic_small", none, text(10.0).foreground(muted));
-    rule("label", "vr_pill", none, text(10.0).foreground(muted).background(tok(t, "vr-pill-bg")).radius(5.0).padding(Insets::symmetric(5.0, 8.0)));
-    rule("icon", "vr_soft", none, StylePatch::new().foreground(muted));
-    rule("icon", "vr_presence", none, StylePatch::new().foreground(tok(t, "vr-presence")));
-    rule("icon", "vr_hearing", none, StylePatch::new().foreground(tok(t, "vr-hearing")));
-    rule("icon", "vr_brand", none, StylePatch::new().foreground(hex("#383342")));
-    rule("icon", "vr_heard", none, StylePatch::new().foreground(tok(t, "vr-heard")));
-    rule(
-        "label",
-        "vr_error",
-        none,
-        text(12.0).foreground(c.danger).background(tok(t, "vr-error-bg")).radius(10.0).padding(Insets::all(15.0)).line_height(LineHeight::Relative(1.6)),
-    );
-    rule("column", "vr_listening", none, StylePatch::new().background(tok(t, "vr-listen-bg")).radius(15.0).padding(Insets::all(18.0)));
-    rule("heading", "vr_strong", none, center(display(26.0).foreground(c.text)));
-    rule("label", "vr_hint", none, center(text(12.0).foreground(muted).line_height(LineHeight::Relative(1.6))));
-    rule("label", "vr_time", none, center(text(12.0).foreground(muted)));
-    rule("row", "vr_heard", none, StylePatch::new().background(tok(t, "vr-heard-bg")).radius(14.0).padding(Insets::all(18.0)).foreground(tok(t, "vr-heard")));
-    rule("label", "vr_heard", none, text(12.0).foreground(tok(t, "vr-heard")).line_height(LineHeight::Relative(1.8)));
-    rule("label", "vr_word", none, display(17.0).foreground(muted).background(tok(t, "vr-chip-bg")).radius(7.0).padding(Insets::symmetric(6.0, 9.0)));
-    rule("label", "vr_word", States::SELECTED, StylePatch::new().background(c.accent).foreground(c.on_accent));
-    rule("label", "vr_privacy", none, center(text(12.0).foreground(muted).line_height(LineHeight::Relative(1.7))));
-    rule("column", "vr_tools", none, StylePatch::new().padding(Insets { top: 10.0, ..Insets::ZERO }).border_side(BorderEdge::Top, line(1.0, hex("#e5dfe8"))));
-    rule("column", "vr_actions_sticky", none, StylePatch::new().background(c.card.with_alpha(0.95)).radius(16.0).padding(Insets::all(8.0)).sticky(remedy_ui::style::StickyInsets::bottom(12.0)));
-
-    // Buttons.
+    // Buttons: one filled in ink, the rest plain text with a line under it.
+    let ring = StylePatch::new().outline(ink).outline_width(2.0).outline_offset(3.0);
     for w in ["button", "icon_button"] {
-        let ring = StylePatch::new().outline(hex("#a48bb9")).outline_width(3.0).outline_offset(4.0);
-        rule(w, "vr_primary", States::FOCUS_VISIBLE, ring.clone());
-        rule(w, "vr_secondary", States::FOCUS_VISIBLE, ring.clone());
-        rule(w, "vr_request", States::FOCUS_VISIBLE, ring.clone());
-        rule(w, "vr_header", States::FOCUS_VISIBLE, ring);
+        for v in ["vr_primary", "vr_secondary", "vr_request", "vr_header", "vr_finder_primary", "vr_finder_secondary", "vr_text", "vr_small"] {
+            rule(w, v, States::FOCUS_VISIBLE, ring.clone());
+        }
     }
-    rule(
-        "button",
-        "vr_primary",
-        none,
-        // `.coach-app button{font:inherit}` outranks the class sizes: buttons are 16px.
-        text(16.0)
-            .background(c.accent)
-            .foreground(c.on_accent)
-            .border(c.accent)
-            .radius(13.0)
-            .padding(Insets::symmetric(16.0, 26.0))
-            .shadow(Shadow::new(0.0, 4.0, 10.0, hex("#675171").with_alpha(0.125))),
-    );
-    rule("button", "vr_primary", States::HOVER, StylePatch::new().background(hex("#685274")).border(hex("#685274")));
-    rule("button", "vr_primary", States::PRESSED, StylePatch::new().background(hex("#5c4867")));
-    let quiet = text(16.0).background(Color::TRANSPARENT).border(Color::TRANSPARENT).foreground(c.accent).padding(Insets::all(14.0));
-    rule("button", "vr_secondary", none, quiet);
-    rule("button", "vr_secondary", States::HOVER, StylePatch::new().background(tok(t, "vr-pill-bg")));
-    rule(
-        "button",
-        "vr_request",
-        none,
-        text(11.0)
-            .background(Color::TRANSPARENT)
-            .border(tok(t, "vr-request-line"))
-            .border_width(1.0)
-            .foreground(tok(t, "vr-request"))
-            .radius(30.0)
-            .padding(Insets::symmetric(11.0, 14.0)),
-    );
-    rule("button", "vr_request", States::HOVER, StylePatch::new().background(tok(t, "vr-pill-bg")));
+    rule("button", "vr_primary", none, strong(16.0).background(ink).foreground(paper).border(ink).radius(5.0).padding(Insets::symmetric(14.0, 24.0)));
+    rule("button", "vr_primary", States::HOVER, StylePatch::new().background(hex("#3a3631")).border(hex("#3a3631")));
+    rule("button", "vr_primary", States::PRESSED, StylePatch::new().background(hex("#000000")));
+    let quiet = text(16.0).background(Color::TRANSPARENT).border(Color::TRANSPARENT).foreground(ink).radius(5.0).padding(Insets::symmetric(12.0, 12.0));
+    rule("button", "vr_secondary", none, quiet.clone());
+    rule("button", "vr_secondary", States::HOVER, StylePatch::new().background(hair.with_alpha(0.5)));
+    rule("button", "vr_request", none, text(16.0).background(Color::TRANSPARENT).border(Color::TRANSPARENT).foreground(ink).radius(0.0).padding(Insets::symmetric(13.0, 0.0)).border_side(BorderEdge::Bottom, under(hair)));
+    rule("button", "vr_request", States::HOVER, StylePatch::new().background(hair.with_alpha(0.35)));
+    rule("label", "vr_list_head", none, text(13.0).foreground(ink2).padding(Insets { bottom: 6.0, ..Insets::ZERO }).border_side(BorderEdge::Bottom, under(ink)));
 
     // Disclosures and settings.
-    rule("disclosure", "vr_options", none, StylePatch::new().padding(Insets { top: 18.0, ..Insets::ZERO }).border_side(BorderEdge::Top, line(1.0, tok(t, "vr-rule"))));
-    rule("label", "vr_note", none, text(12.0).foreground(muted).line_height(LineHeight::Relative(1.7)));
-    rule("label", "vr_about_name", none, center(display(22.0).foreground(tok(t, "vr-title"))));
-    rule("label", "vr_about", none, center(text(13.0).foreground(muted).line_height(LineHeight::Relative(1.6))));
-    rule("label", "vr_sign", none, center(display(16.0).foreground(tok(t, "vr-caption"))));
-    rule("label", "vr_footer", none, center(display(14.0).foreground(muted)));
+    rule("disclosure", "vr_options", none, StylePatch::new().padding(Insets { top: 6.0, ..Insets::ZERO }).border_side(BorderEdge::Bottom, under(hair)));
+    rule("label", "vr_note", none, text(13.0).foreground(ink2).line_height(LineHeight::Relative(1.6)));
+    rule("label", "vr_about_name", none, strong(16.0).foreground(ink));
+    rule("label", "vr_about", none, text(13.0).foreground(ink2).line_height(LineHeight::Relative(1.6)));
+    rule("label", "vr_sign", none, text(16.0).foreground(ink));
+    rule("label", "vr_footer", none, text(13.0).foreground(ink2));
 
-    // Songbook and importer cards.
-    let panel = StylePatch::new()
-        .background(c.card)
-        .foreground(hex("#54445f"))
-        .border(tok(t, "vr-import-line"))
-        .border_width(1.0)
-        .radius(20.0)
-        .padding(Insets::all(25.0));
+    // Songbook, importer, progress: a section of the page under a rule, not a box on it.
+    let panel = StylePatch::new().background(Color::TRANSPARENT).foreground(ink).border(Color::TRANSPARENT).border_width(0.0).radius(0.0).padding(Insets { top: 22.0, bottom: 8.0, start: 0.0, end: 0.0 }).border_side(BorderEdge::Top, under(ink));
     rule("card", "vr_panel", none, panel.clone());
-    rule("card", "vr_panel_narrow", none, panel.padding(Insets::all(20.0)));
-    rule("heading", "vr_panel_title", none, display(28.0).foreground(tok(t, "vr-title")));
-    rule("heading", "vr_panel_title_narrow", none, display(24.0).foreground(tok(t, "vr-title")));
-    rule("heading", "vr_song", none, display(19.0).foreground(tok(t, "vr-title")));
-    rule("label", "vr_body", none, text(13.0).line_height(LineHeight::Relative(1.7)));
-    rule("label", "vr_hint_small", none, text(12.0).foreground(muted));
-    rule("column", "vr_entry", none, StylePatch::new().padding(Insets { top: 6.0, ..Insets::ZERO }).border_side(BorderEdge::Top, line(1.0, hex("#e5dfe8"))));
-    rule("column", "vr_file", none, StylePatch::new().background(tok(t, "vr-pill-bg")).radius(12.0).padding(Insets::all(16.0)));
-    rule("column", "vr_note_box", none, StylePatch::new().border(hex("#e0d7e6")).border_width(1.0).radius(9.0).padding(Insets::all(9.0)));
-    rule("label", "vr_note_label", none, text(11.0));
+    rule("card", "vr_panel_narrow", none, panel.clone());
+    rule("heading", "vr_panel_title", none, head(22.0));
+    rule("heading", "vr_panel_title_narrow", none, head(20.0));
+    rule("heading", "vr_song", none, head(16.0));
+    rule("label", "vr_body", none, text(16.0).foreground(ink).line_height(LineHeight::Relative(1.55)));
+    rule("label", "vr_hint_small", none, text(13.0).foreground(ink2));
+    rule("column", "vr_entry", none, StylePatch::new().padding(Insets { top: 8.0, ..Insets::ZERO }).border_side(BorderEdge::Top, under(hair)));
+    rule("column", "vr_file", none, StylePatch::new().padding(Insets { start: 12.0, ..Insets::ZERO }).border_side(BorderEdge::Start, BorderSide::new(3.0, hair)));
+    rule("column", "vr_note_box", none, StylePatch::new().border(hair).border_width(1.0).radius(5.0).padding(Insets::all(9.0)));
+    rule("label", "vr_note_label", none, text(13.0));
     for w in ["text_input", "search"] {
-        rule(w, "vr", none, StylePatch::new().background(c.panel).border(tok(t, "vr-input-line")).radius(8.0).padding(Insets::all(11.0)));
-        // coach.css: `.song-import input:focus-visible{outline:3px solid #a48bb9}`.
-        rule(w, "vr", States::FOCUS, StylePatch::new().border(c.accent).outline(hex("#a48bb9")).outline_width(3.0).outline_offset(3.0));
+        rule(w, "vr", none, StylePatch::new().background(c.panel).border(ink2).radius(5.0).padding(Insets::all(11.0)));
+        rule(w, "vr", States::FOCUS, StylePatch::new().border(ink).outline(ink).outline_width(2.0).outline_offset(2.0));
     }
-    rule("button", "vr_small", none, text(11.0).background(tok(t, "vr-pill-bg")).foreground(hex("#6e577b")).border(Color::TRANSPARENT).radius(6.0).padding(Insets::all(9.0)));
+    rule("button", "vr_small", none, text(13.0).background(Color::TRANSPARENT).foreground(ink).border(hair).border_width(1.0).radius(5.0).padding(Insets::all(9.0)));
 
-    // The note finder.
-    rule("card", "vr_finder", none, StylePatch::new().background(tok(t, "vr-finder-bg")).foreground(tok(t, "vr-finder")).border(tok(t, "vr-finder-line")).border_width(1.0).radius(14.0).padding(Insets::symmetric(25.0, 30.0)));
-    rule("card", "vr_finder_narrow", none, StylePatch::new().background(tok(t, "vr-finder-bg")).foreground(tok(t, "vr-finder")).border(tok(t, "vr-finder-line")).border_width(1.0).radius(14.0).padding(Insets::symmetric(23.0, 20.0)));
-    rule("label", "vr_eyebrow", none, text(9.0).weight(600.0).foreground(hex("#76608a")).letter_spacing(LetterSpacing::Px(1.6)));
-    rule("label", "vr_finder_text", none, text(12.0).foreground(hex("#665274")).line_height(LineHeight::Relative(1.65)));
-    rule("column", "vr_answer", none, StylePatch::new().padding(Insets { top: 18.0, ..Insets::ZERO }).border_side(BorderEdge::Top, line(1.0, hex("#567044"))));
-    rule("heading", "vr_finder_strong", none, display(38.0).foreground(tok(t, "vr-finder")));
-    rule("heading", "vr_finder_answer", none, display(23.0).foreground(hex("#665274")));
-    let finder_button = text(16.0).radius(8.0).padding(Insets::symmetric(13.0, 18.0)).foreground(tok(t, "vr-finder"));
-    rule("button", "vr_finder_primary", none, finder_button.clone().background(tok(t, "vr-finder-primary")).border(tok(t, "vr-finder-primary")));
-    rule("button", "vr_finder_secondary", none, finder_button.background(Color::TRANSPARENT).border(hex("#53654e")).border_width(1.0));
-    rule("button", "vr_finder_secondary", States::HOVER, StylePatch::new().background(hex("#e0d2e8")));
-    rule("button", "vr_text", none, text(16.0).background(Color::TRANSPARENT).border(Color::TRANSPARENT).foreground(tok(t, "vr-finder")).padding(Insets::symmetric(5.0, 0.0)));
-    rule("icon_button", "vr_close", none, StylePatch::new().background(Color::TRANSPARENT).border(hex("#53654e")).border_width(1.0).radius(999.0).foreground(tok(t, "vr-finder")));
-    rule("icon_button", "vr_close", States::HOVER, StylePatch::new().background(hex("#e0d2e8")));
-    for w in ["vr_finder_primary", "vr_finder_secondary", "vr_text", "vr_small"] {
-        rule("button", w, States::FOCUS_VISIBLE, StylePatch::new().outline(hex("#a48bb9")).outline_width(3.0).outline_offset(4.0));
-    }
+    // The note finder: the same section, in the same ink.
+    rule("card", "vr_finder", none, panel.clone());
+    rule("card", "vr_finder_narrow", none, panel);
+    rule("label", "vr_eyebrow", none, text(13.0).foreground(ink2));
+    rule("label", "vr_finder_text", none, text(16.0).foreground(ink).line_height(LineHeight::Relative(1.55)));
+    rule("column", "vr_answer", none, StylePatch::new().padding(Insets { top: 14.0, ..Insets::ZERO }).border_side(BorderEdge::Top, under(hair)));
+    rule("heading", "vr_finder_strong", none, head(34.0));
+    rule("heading", "vr_finder_answer", none, head(22.0));
+    rule("button", "vr_finder_primary", none, strong(16.0).background(ink).foreground(paper).border(ink).radius(5.0).padding(Insets::symmetric(14.0, 24.0)));
+    rule("button", "vr_finder_primary", States::HOVER, StylePatch::new().background(hex("#3a3631")).border(hex("#3a3631")));
+    rule("button", "vr_finder_secondary", none, quiet.clone());
+    rule("button", "vr_finder_secondary", States::HOVER, StylePatch::new().background(hair.with_alpha(0.5)));
+    rule("button", "vr_text", none, quiet);
+    rule("icon_button", "vr_close", none, StylePatch::new().background(Color::TRANSPARENT).border(Color::TRANSPARENT).radius(5.0).foreground(ink));
+    rule("icon_button", "vr_close", States::HOVER, StylePatch::new().background(hair.with_alpha(0.5)));
 
-    // Every focusable control gets coach.css's ring; the page's three disclosures are muted.
-    let ring = StylePatch::new().outline(hex("#a48bb9")).outline_width(3.0).outline_offset(4.0);
+    // Every focusable control gets the same ring, in ink.
     for w in ["button", "icon_button", "disclosure_head", "check"] {
         s.rule(w, None, States::FOCUS_VISIBLE, ring.clone());
     }
-    // The only disclosures are the page's own three.
-    s.rule("disclosure_head", None, none, text(11.0).foreground(muted));
-    // Field labels: coach.css `label` text, 12px and regular.
-    s.rule("field", None, none, text(12.0).foreground(muted));
-    // Progress: a thin lavender line.
-    s.rule("progress", None, none, StylePatch::new().foreground(tok(t, "vr-progress")).background(hex("#e9e3ec")).radius(2.0));
+    s.rule("disclosure_head", None, none, text(16.0).foreground(ink).padding(Insets::symmetric(12.0, 0.0)));
+    s.rule("field", None, none, text(13.0).foreground(ink2));
+    // Progress: the stave's own baseline, filling in ink as the round goes.
+    s.rule("progress", None, none, StylePatch::new().foreground(ink).background(hair).radius(0.0));
     s
 }
 

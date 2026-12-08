@@ -1,6 +1,6 @@
 [package]
 name = "voice-remedy"
-version = "1.0.2"
+version = "2.0.0"
 description = "VoiceRemedy on RemedyUI: an offline singing coach with a spoken guide"
 authors = ["AhmiDarrow"]
 license = "MIT"
@@ -26,6 +26,10 @@ remedy-ui-fonts = { git = "https://github.com/AhmiDarrow/RemedyUI.git", rev = "9
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 leveldb-core = "0.1"
+
+# The living page (Prism effects): on desktops. The Android build has not been tried with it.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI.git", rev = "99bfc1485e02a820cddc5ad3afe97f1b5b92252e", features = ["effects"] }
 
 [dev-dependencies]
 remedy-ui = { git = "https://github.com/AhmiDarrow/RemedyUI.git", rev = "99bfc1485e02a820cddc5ad3afe97f1b5b92252e", features = ["playback", "update", "headless", "devtools"] }

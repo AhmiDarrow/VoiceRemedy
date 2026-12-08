@@ -1,5 +1,7 @@
 # Parity with the shipped app
 
+**From 2.0.0 this file is history.** It records how the 1.0 port matched the earlier web app, row by row. 2.0.0 replaced the screen, the coach's lines and the lesson order on purpose, so the "match" and "fixed" rows below describe 1.0, not the current app. What still holds is the behaviour of the panels, the importer, the note finder, the updater and the settings.
+
 The shipped React app (`../src/App.tsx` and what it imports; `StudioLibrary.tsx` and what only
 it imports are test-only and not part of it) is the specification. Every row below was taken
 from reading the TSX and CSS line by line and checked against the port (`src/view.rs`,
@@ -211,14 +213,14 @@ Pictures: `tools/capture-old.mjs` drives the shipped web build in headless Edge;
 |---|---|---|
 | X1 | Checks 20 s after start, then every 4 h; after failures 15 min doubling to 4 h | new (tested: `failed_checks_back_off`) |
 | X2 | Trusts only downloads signed with `pack/update.pub` (built in by `build.rs`) | new (tested with a throwaway key) |
-| X3 | Installs on its own by default; "Install updates automatically" in About turns it off (saved) | new (tested) |
+| X3 | A newer release is only offered; nothing downloads or installs until Update is pressed | new (tested) |
 | X4 | Never while a lesson, the microphone, a preview, a panel's sound or a song import is under way; waits for them | new (tested: `safe_to_restart`) |
 | X5 | Windows: silent Setup that reopens the app; Android: the system installer, with the "allow installs" hint | new (not run here, see Unverified) |
 | X6 | Banner, About line and "Check for updates" in all 11 languages | new (tested) |
 | X7 | A build without the key offers nothing and says "Updates are not available in this build." | new (by construction; the key is present now) |
 | X8 | "Font" beside the language in "Adjust my session": Remedy Sans UI (default), Remedy Sans, Ahmi Print, Ahmi Pixel, all bundled by the engine. Applies at once to the whole app, is saved, survives a change of language, is disabled during a session like the others. Letters a face lacks come from Remedy Sans UI (Cyrillic is in all four), then the engine's Noto faces for CJK, Arabic, Devanagari and Bengali; fixed-width text is Ahmi Print. Label in all 11 languages | new (tested: `the_font_setting`, every face at both sizes in en, de, ja, ru) |
 
-## Teaching added after 1.0 (not in the shipped app)
+## Teaching added after 1.0, as first drafted (2.0.0 changed parts of it: see TEACHING-EVIDENCE.md)
 
 The shipped app stops being the specification here: these change what the coach says and does.
 
