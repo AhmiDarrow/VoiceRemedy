@@ -36,7 +36,6 @@ A new coach, a new page, and lessons that start from your own voice.
 
 - VoiceRemedy now builds with RemedyUI 3.0.1. From this version on, the app refuses an update that is older than itself or was not signed for its own version.
 - Rounds are dated again.
-- **Linux.** A 64-bit Linux build is new. It has not been run on real hardware yet.
 
 Existing 1.0 installations can update in place and keep their history, settings and songs.
 
