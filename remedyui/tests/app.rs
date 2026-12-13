@@ -733,6 +733,12 @@ fn parity_pictures() {
     press(&mut test, "Find the melody");
     wait(&mut test, "notes", |t| t.find(Role::Button, "Remove note 1").is_some());
     pair(&mut test, "importer-notes", panel);
+    // Words typed for the notes stay when a note goes: its own word goes with it.
+    test.find(Role::TextInput, "Optional words · one word or syllable per note").unwrap().focus();
+    test.type_text("do mi so");
+    test.frames(2);
+    press(&mut test, "Remove note 2");
+    assert!(names(&test).iter().any(|n| n.starts_with("2 notes · 2 words")), "{:?}", names(&test));
     press(&mut test, "Remove note 2");
     press(&mut test, "Add a note");
     pair(&mut test, "importer-edited", panel);

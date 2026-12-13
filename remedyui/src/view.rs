@@ -12,7 +12,7 @@ use remedy_ui::layout::{Align, Justify, Length};
 use remedy_ui::motion::{Pace, Target};
 use remedy_ui::paint::{Origin3d, Perspective, Transform3d};
 use remedy_ui::paint::Brush;
-use remedy_ui::reactive::{Signal, untrack};
+use remedy_ui::reactive::{Memo, Signal, untrack};
 use remedy_ui::style::{States, StylePatch};
 use remedy_ui::text::TextStylePatch;
 use remedy_ui::view::RichText;
@@ -391,15 +391,18 @@ impl Page {
             let read = text.clone();
             label(ui, move || text(), variant).semantics(move || Semantics::new(Role::Status).label(read()).live(Live::Polite))
         };
-        let left = {
+        // How long the round lasts, worked out when its settings change rather than on every
+        // tick of the clock.
+        let total = {
             let x = x.clone();
-            move || {
-                if !practising() {
-                    return String::new();
-                }
-                let n = (x.plan().last().map_or(0.0, |p| p.end) - s.elapsed.get()).ceil().max(0.0);
-                tr.fill("app.time", &[("n", &format!("{n}"))])
+            Memo::new(move || x.plan().last().map_or(0.0, |p| p.end))
+        };
+        let left = move || {
+            if !practising() {
+                return String::new();
             }
+            let n = (total.get() - s.elapsed.get()).ceil().max(0.0);
+            tr.fill("app.time", &[("n", &format!("{n}"))])
         };
         let direction = {
             let x = x.clone();
@@ -410,10 +413,6 @@ impl Page {
             move || Self::mark(&x, tr)
         };
         let progress = Signal::new(Some(0.0f32));
-        let total = {
-            let x = x.clone();
-            move || x.plan().last().map_or(0.0, |p| p.end)
-        };
         let stage = w::column(ui).variant("vr_stage").gap(0.0).align(Align::Stretch).fill_width();
         // A new lesson is a new leaf of the book: it swings in from its spine. (Not on a phone,
         // where the buttons stay fixed to the screen's edge; instant under reduced motion.)
@@ -433,7 +432,7 @@ impl Page {
             });
         }
         stage.clone().bind(move || {
-            let done = if practising() { (s.elapsed.get() / total().max(0.001)).clamp(0.0, 1.0) } else { 0.0 };
+            let done = if practising() { (s.elapsed.get() / total.get().max(0.001)).clamp(0.0, 1.0) } else { 0.0 };
             progress.set(Some(done as f32));
         });
         let stave_height = narrow(ui);
@@ -665,8 +664,10 @@ impl Page {
         let (ui, x, tr) = (&self.ui, self.x.clone(), self.tr);
         let s = x.s;
         let percent = move |v: f64| tr.percent(v);
-        // Days are counted on the person's own calendar.
-        let clock = Rc::new(crate::session::clock(ui));
+        // Worked out once for every line, when the history changes; days are counted on the
+        // person's own calendar.
+        let clock = crate::session::clock(ui);
+        let seen = Memo::new(move || s.history.with(|h| coaching::progress_on(h, &clock)));
         let lines: [ProgressLine; 6] = [
             |p, tr, _| Some(tr.fill("prog.rounds", &[("n", &p.rounds.to_string())])),
             |p, tr, _| (p.days > 0).then(|| tr.fill("prog.days", &[("n", &p.days.to_string())])),
@@ -694,17 +695,10 @@ impl Page {
             .margin_top(25.0)
             .semantics(Semantics::new(Role::Group).label(tr.t("prog.title")))
             .child(self.panel_title("prog.title", "prog.close", move || x.open_panel(Panel::Progress)))
-            .child(visible_when(label(ui, tr.t("prog.empty"), "vr_body"), move || {
-                s.history.with(|h| coaching::progress(h).rounds == 0)
-            }));
+            .child(visible_when(label(ui, tr.t("prog.empty"), "vr_body"), move || seen.with(|p| p.rounds == 0)));
         for line in lines {
-            let clock = clock.clone();
-            let text = move || {
-                s.history.with(|h| {
-                    Some(coaching::progress_on(h, &*clock)).filter(|p| p.rounds > 0).and_then(|p| line(&p, tr, &percent))
-                })
-            };
-            let shown = text.clone();
+            let text = move || seen.with(|p| Some(p).filter(|p| p.rounds > 0).and_then(|p| line(p, tr, &percent)));
+            let shown = text;
             card = card.child(visible_when(label(ui, move || text().unwrap_or_default(), "vr_body"), move || {
                 shown().is_some()
             }));
