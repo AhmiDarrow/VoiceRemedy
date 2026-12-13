@@ -258,8 +258,9 @@ impl Importer {
         });
     }
 
+    /// A note after the last one. Words typed so far are kept: the count under them shows
+    /// what the new note still needs.
     fn add_note(&self) {
-        self.words.set(String::new());
         self.notes.update(|all| {
             if all.len() < MAX_NOTES {
                 let (midi, start) = all.last().map_or((60, 0.0), |n| (n.midi, n.start + n.duration));
@@ -466,7 +467,13 @@ impl Importer {
             let names = (36..=83).map(|m| note_name(f64::from(m))).collect();
             let me = self.clone();
             let remove = icon_button(&ui, None, false, tr.t("import.remove"), "vr_small", move || {
-                me.words.set(String::new());
+                // A word for each note: the note's own word goes with it, and the rest stay.
+                let words: Vec<String> = untrack(|| me.words.with(|w| w.split_whitespace().map(str::to_owned).collect()));
+                if words.len() == untrack(|| notes.with(Vec::len)) && i < words.len() {
+                    let kept: Vec<&str> =
+                        words.iter().enumerate().filter(|&(k, _)| k != i).map(|(_, w)| w.as_str()).collect();
+                    me.words.set(kept.join(" "));
+                }
                 me.notes.update(|all| {
                     if i < all.len() {
                         let gone = all.remove(i);

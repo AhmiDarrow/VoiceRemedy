@@ -115,7 +115,9 @@ fn tell(page: &Rc<Page>) {
     // Which way the page drifts (up is sharp) and how settled it is.
     let (drift, calm) = match (heard.filter(|_| hinting), turn) {
         (Some(note), Some(p)) if !free => {
-            let cents = (note - f64::from(p.midi)) * 100.0;
+            // Where the voice is centred, as the word and the dot on the page read it (a
+            // vibrato around the note is on it), else the reading itself.
+            let cents = untrack(|| s.centre.get()).unwrap_or((note - f64::from(p.midi)) * 100.0);
             let off = (cents.abs() - untrack(|| s.tolerance.get())).max(0.0);
             (if off > 0.0 { (cents / 150.0).clamp(-1.0, 1.0) } else { 0.0 }, (1.0 - off / 165.0).clamp(0.0, 1.0))
         }

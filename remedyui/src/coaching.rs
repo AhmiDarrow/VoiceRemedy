@@ -729,19 +729,71 @@ pub fn iso_date(seconds: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.000Z", rest / 3600, rest % 3600 / 60, rest % 60)
 }
 
-/// The day a round was sung, when it is dated.
-fn day(r: &SingingResult) -> Option<&str> {
-    r.date.as_deref().map(|d| d.get(..10).unwrap_or(d))
+/// Seconds since 1970 for a date as `iso_date` writes it; the time of day may be left off.
+pub fn parse_iso(date: &str) -> Option<i64> {
+    let number = |range: std::ops::Range<usize>| -> Option<i64> {
+        let part = date.get(range)?;
+        part.bytes().all(|b| b.is_ascii_digit()).then(|| part.parse().ok()).flatten()
+    };
+    let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
+    if date.get(4..5) != Some("-") || date.get(7..8) != Some("-") || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    // Days from a calendar date (Howard Hinnant's days_from_civil).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let year_of_era = y - era * 400;
+    let day_of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+    let time = match date.get(10..11) {
+        Some("T") => {
+            let (hours, minutes, seconds) = (number(11..13)?, number(14..16)?, number(17..19)?);
+            if hours > 23 || minutes > 59 || seconds > 60 {
+                return None;
+            }
+            hours * 3600 + minutes * 60 + seconds
+        }
+        _ => 0,
+    };
+    Some(days * 86_400 + time)
+}
+
+/// The person's clock: how far it is from UTC, in seconds east, at a moment (seconds since
+/// 1970). Daylight saving makes it differ from one moment to another.
+pub type Clock<'a> = &'a dyn Fn(i64) -> i32;
+
+/// The UTC clock, for callers with no time zone to go by.
+pub fn utc(_: i64) -> i32 {
+    0
+}
+
+/// The calendar day (`YYYY-MM-DD`) a moment falls on by the person's own clock.
+pub fn local_day(seconds: i64, clock: Clock) -> String {
+    let local = iso_date(seconds.saturating_add(i64::from(clock(seconds))));
+    local.get(..10).unwrap_or(&local).to_owned()
+}
+
+/// The day a round was sung by the person's own clock, when it is dated. (Rounds are dated in
+/// UTC, so one sung in the evening west of Greenwich has the next day's date.)
+fn day(r: &SingingResult, clock: Clock) -> Option<String> {
+    let date = r.date.as_deref()?;
+    Some(parse_iso(date).map_or_else(|| date.get(..10).unwrap_or(date).to_owned(), |at| local_day(at, clock)))
 }
 
 /// The tune to sing from memory before anything new ("what stayed from last time"): the
 /// short tune most lately practised among those already sung well as a connected phrase,
 /// leaving out whole songs, one-pitch patterns and the lesson the person is on. Nothing once
-/// a round has been sung today.
-// shortcut: days are UTC days, so "today" turns over at UTC midnight; use the local date if
-// the engine ever gives one.
+/// a round has been sung today. `today` is a UTC date or moment (`iso_date`); see
+/// `review_due_on` for the person's own calendar.
 pub fn review_due(results: &[SingingResult], today: &str, current: &str) -> Option<&'static Lesson> {
-    if results.iter().any(|r| day(r) == Some(today.get(..10).unwrap_or(today))) {
+    review_due_on(results, today.get(..10).unwrap_or(today), current, &utc)
+}
+
+/// `review_due` by the person's own calendar: `today` is their day (`local_day`), and each
+/// round's day is read on `clock`, so the new day starts at their midnight, not UTC's.
+pub fn review_due_on(results: &[SingingResult], today: &str, current: &str, clock: Clock) -> Option<&'static Lesson> {
+    if results.iter().any(|r| day(r, clock).as_deref() == Some(today)) {
         return None;
     }
     let mut due: Option<(&'static Lesson, usize)> = None;
@@ -777,8 +829,13 @@ pub struct Progress {
 }
 
 pub fn progress(results: &[SingingResult]) -> Progress {
+    progress_on(results, &utc)
+}
+
+/// `progress`, counting days by the person's own calendar (`clock`).
+pub fn progress_on(results: &[SingingResult], clock: Clock) -> Progress {
     let rounds: Vec<&SingingResult> = results.iter().filter(|r| r.samples >= MIN_SAMPLES).collect();
-    let mut days: Vec<&str> = rounds.iter().filter_map(|r| day(r)).collect();
+    let mut days: Vec<String> = rounds.iter().filter_map(|r| day(r, clock)).collect();
     days.sort_unstable();
     days.dedup();
     let share = |rounds: &[&SingingResult]| {

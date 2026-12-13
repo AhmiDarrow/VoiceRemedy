@@ -33,7 +33,7 @@ pub struct Preferences {
     pub living: bool,
     /// How near the note counts as on it, in cents (`coaching::TOLERANCES`).
     pub tolerance: f64,
-    /// The day (UTC, `YYYY-MM-DD`) the look back was last sung or skipped.
+    /// The day (the person's own, `YYYY-MM-DD`) the look back was last sung or skipped.
     pub looked_back: String,
 }
 

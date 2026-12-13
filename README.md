@@ -71,7 +71,7 @@ The screen is in English, Español, Français, Deutsch, Português (Brasil), Ita
 
 ## Installing
 
-Get the files from the [latest release](https://github.com/AhmiDarrow/VoiceRemedy/releases/latest) and follow the [install guide](releases/INSTALL-2.0.0.md). On Windows, run the setup file; Windows may warn that it is not from a known publisher. On Android and Fire, open the APK and allow the install. Once installed, the app offers new versions itself and installs one only when you press **Update**.
+Get the files from the [latest release](https://github.com/AhmiDarrow/VoiceRemedy/releases/latest) and follow the [install guide](releases/INSTALL-2.0.1.md). On Windows, run the setup file; Windows may warn that it is not from a known publisher. On Android and Fire, open the APK and allow the install. Once installed, the app offers new versions itself and installs one only when you press **Update**.
 
 ## For developers
 
