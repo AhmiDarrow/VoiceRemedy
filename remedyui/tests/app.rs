@@ -169,6 +169,21 @@ fn the_coach_names_the_kind_of_mistake() {
     assert_eq!(coaching::review_due(&[echoed], "2026-01-02T09:00:00.000Z", ""), None, "never sung as a phrase yet");
     let seen = coaching::progress(&history);
     assert_eq!((seen.rounds, seen.days, seen.range), (1, 1, Some((60, 67))));
+    // Days are the person's own. Six hours west of Greenwich a round dated 02:00 UTC was sung
+    // the evening before, so that morning (still the same UTC day) is a new day.
+    assert_eq!(coaching::parse_iso("2026-01-02T03:04:05.000Z"), Some(1_767_323_045));
+    assert_eq!(coaching::parse_iso("2026-01-02"), Some(1_767_312_000));
+    assert_eq!(coaching::parse_iso("2026-13-02"), None);
+    let west = |_: i64| -6 * 3600;
+    let mut evening = sung(five, Mode::Phrase, &|_, _| 0.0);
+    evening.date = Some("2026-01-02T02:00:00.000Z".into());
+    let evening = [evening];
+    assert_eq!(coaching::review_due(&evening, "2026-01-02T15:00:00.000Z", ""), None, "the same UTC day");
+    let morning = coaching::local_day(1_767_312_000 + 15 * 3600, &west);
+    assert_eq!(morning, "2026-01-02");
+    assert_eq!(coaching::local_day(1_767_312_000 + 2 * 3600, &west), "2026-01-01");
+    assert_eq!(coaching::review_due_on(&evening, &morning, "", &west).map(|l| l.id.as_str()), Some("five"));
+    assert_eq!(coaching::review_due_on(&evening, "2026-01-01", "", &west), None, "the same evening");
 
     // The voice-like note is at the pitch it names, and a take plays back turn by turn.
     for midi in [45.0, 60.0, 72.0] {

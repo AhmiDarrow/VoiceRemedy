@@ -552,10 +552,12 @@ impl Page {
             // Whether the main button would do more for this round than sing it again.
             let helps = s.result.get().is_some_and(|r| x.helps(&r));
             let busy = (x.active(), x.finding());
-            (s.stage.get(), teaching_silent, s.speaking.get(), s.previewing.get(), busy, result, s.has_take.get(), leave, helps)
+            // The take, if kept, and whether it is playing.
+            let take = s.has_take.get().then(|| s.hearing.get());
+            (s.stage.get(), teaching_silent, s.speaking.get(), s.previewing.get(), busy, result, take, leave, helps)
         };
         let sticky = narrow(&self.ui);
-        let actions = region(&self.ui, key, move |&(stage, silent, speaking, previewing, (active, finding), result, has_take, leave, helps)| {
+        let actions = region(&self.ui, key, move |&(stage, silent, speaking, previewing, (active, finding), result, take, leave, helps)| {
             let back = ["", "app.backToTune", "app.skipLookBack"][usize::from(leave)];
             let (ui, x, tr) = (&page.ui, &page.x, page.tr);
             let row = w::wrap(ui).gap(8.0).align(Align::Center).fill_width();
@@ -587,10 +589,11 @@ impl Page {
                 };
                 let row = row.child(act(next, Some(Icon::ArrowRight), true, true, Session::next_step));
                 let row = if next == "app.again" { row } else { row.child(act("app.again", None, false, false, Session::begin)) };
-                let row = if has_take {
-                    row.child(act("app.hearTake", Some(Icon::Headphones), false, false, Session::hear_take))
-                } else {
-                    row
+                let row = match take {
+                    // While it plays, the same place stops it.
+                    Some(true) => row.child(act("app.stopTake", Some(Icon::Stop), false, false, Session::hear_take)),
+                    Some(false) => row.child(act("app.hearTake", Some(Icon::Headphones), false, false, Session::hear_take)),
+                    None => row,
                 };
                 // A drill or a look back can always be left, passed or not.
                 if back.is_empty() { row } else { row.child(act(back, None, false, false, |x| x.leave_drill())) }
@@ -662,6 +665,8 @@ impl Page {
         let (ui, x, tr) = (&self.ui, self.x.clone(), self.tr);
         let s = x.s;
         let percent = move |v: f64| tr.percent(v);
+        // Days are counted on the person's own calendar.
+        let clock = Rc::new(crate::session::clock(ui));
         let lines: [ProgressLine; 6] = [
             |p, tr, _| Some(tr.fill("prog.rounds", &[("n", &p.rounds.to_string())])),
             |p, tr, _| (p.days > 0).then(|| tr.fill("prog.days", &[("n", &p.days.to_string())])),
@@ -693,11 +698,13 @@ impl Page {
                 s.history.with(|h| coaching::progress(h).rounds == 0)
             }));
         for line in lines {
+            let clock = clock.clone();
             let text = move || {
-                s.history
-                    .with(|h| Some(coaching::progress(h)).filter(|p| p.rounds > 0).and_then(|p| line(&p, tr, &percent)))
+                s.history.with(|h| {
+                    Some(coaching::progress_on(h, &*clock)).filter(|p| p.rounds > 0).and_then(|p| line(&p, tr, &percent))
+                })
             };
-            let shown = text;
+            let shown = text.clone();
             card = card.child(visible_when(label(ui, move || text().unwrap_or_default(), "vr_body"), move || {
                 shown().is_some()
             }));

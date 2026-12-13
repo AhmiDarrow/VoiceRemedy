@@ -179,7 +179,7 @@ pub struct State {
     pub centre: Signal<Option<f64>>,
     /// The microphone has been opened once in this sitting, so its opening needs no words.
     pub mic_known: Signal<bool>,
-    /// The day (UTC) the look back was last sung or skipped.
+    /// The day (the person's own) the look back was last sung or skipped.
     pub looked_back: Signal<String>,
 }
 
@@ -256,6 +256,17 @@ fn now_seconds() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
+/// The person's clock (`coaching::Clock`): the window's time zone at any moment.
+pub fn clock(ui: &Ui) -> impl Fn(i64) -> i32 + 'static {
+    let ui = ui.clone();
+    move |at| remedy_ui::reactive::untrack(|| ui.local_time_at(at).utc_offset)
+}
+
+/// Today, by the person's own calendar.
+fn today(ui: &Ui) -> String {
+    coaching::local_day(now_seconds(), &clock(ui))
+}
+
 impl Session {
     pub fn new(app: App, ui: Ui, store: Store, host: Option<Host>, locale: usize, prefs: &Preferences) -> Rc<Self> {
         let history = store.results();
@@ -266,10 +277,11 @@ impl Session {
             .and_then(|id| data::lesson(id).or_else(|| songs.iter().find(|l| l.id == id)))
             .unwrap_or_else(|| coaching::recommended_lesson(&history))
             .clone();
-        // A new day starts by singing an earlier tune from memory, then goes on where it was.
-        let today = coaching::iso_date(now_seconds());
-        let review = coaching::review_due(&history, &today, &saved.id)
-            .filter(|_| today.get(..10) != Some(prefs.looked_back.as_str()));
+        // A new day (the person's own, from their midnight) starts by singing an earlier tune
+        // from memory, then goes on where it was.
+        let today = today(&ui);
+        let review = coaching::review_due_on(&history, &today, &saved.id, &clock(&ui))
+            .filter(|_| today != prefs.looked_back);
         let mut resume = Vec::new();
         let (lesson, mode) = match review {
             Some(due) => {
@@ -490,8 +502,13 @@ impl Session {
         self.s.has_take.set(false);
     }
 
-    /// Plays the last round back: the person's singing turns, each over its note.
+    /// Plays the last round back: the person's singing turns, each over its note. Pressed
+    /// again while it plays, it stops.
     pub fn hear_take(self: &Rc<Self>) {
+        if untracked(self.s.hearing) {
+            self.stop_hearing();
+            return;
+        }
         let Some(take) = self.take.borrow().clone() else { return };
         self.stop_voice();
         if let Err(message) = self.hear(take) {
@@ -1163,8 +1180,7 @@ impl Session {
     /// The look back is over for today, sung or skipped.
     fn looked_back_today(&self) {
         self.s.looking_back.set(false);
-        let today = coaching::iso_date(now_seconds());
-        self.s.looked_back.set(today.get(..10).unwrap_or_default().to_owned());
+        self.s.looked_back.set(today(&self.ui));
     }
 
     /// Moves the tune lower or higher at the person's own wish, which is kept for the tunes
