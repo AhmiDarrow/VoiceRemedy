@@ -5,10 +5,15 @@ Cargo fetches the pinned RemedyUI revision (v3.0.1). Use the cargo-remedy packag
 ## Build and test
 
 ```sh
-cargo test --release
+cargo test --release --config 'profile.release.panic="unwind"'
 cargo clippy --release --all-targets -- -D warnings
 cargo run --release
 ```
+
+The tests unwind, and the release profile aborts on a panic. A plain `cargo test --release`
+builds the library both ways, and since the library is also a `cdylib` its files carry no hash,
+so the two builds overwrite each other and the tests or the program fail to link. The
+`--config` above builds it once.
 
 ## Package
 

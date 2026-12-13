@@ -839,6 +839,11 @@ fn drills_and_memory_rounds_lead_back_into_the_lesson() {
     assert!(x.s.result.get().is_some_and(|r| r.recall && r.date.is_some()), "rounds are dated");
     press(&mut test, "Hear my singing");
     assert!(x.s.hearing.get());
+    // While it plays, the same place stops it.
+    press(&mut test, "Stop playback");
+    assert!(!x.s.hearing.get());
+    press(&mut test, "Hear my singing");
+    assert!(x.s.hearing.get());
     press(&mut test, "My progress");
     assert!(names(&test).iter().any(|n| n.starts_with("Rounds with clear singing:")), "{:?}", names(&test));
     clean(&test, "progress");
