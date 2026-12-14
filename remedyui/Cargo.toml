@@ -1,6 +1,6 @@
 [package]
 name = "voice-remedy"
-version = "2.0.1"
+version = "2.0.2"
 description = "VoiceRemedy on RemedyUI: an offline singing coach with a spoken guide"
 authors = ["AhmiDarrow"]
 license = "MIT"

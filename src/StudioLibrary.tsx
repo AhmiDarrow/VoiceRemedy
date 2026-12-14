@@ -93,7 +93,7 @@ export default function App() {
       : t('studio.turn.easy')
   return <div className="app"><a className="skip-link" href="#main-content">{t('studio.skip')}</a>
     <aside className="sidebar">
-      <button className="brand" onClick={() => navigate('home')} aria-label={t('studio.homeAria')}><span className="brand-mark"><AudioLines size={26}/></span><span>voice<span className="brand-light">remedy</span><small>{t('studio.tagline')}</small></span></button>
+      <button className="brand" onClick={() => navigate('home')} aria-label={t('studio.homeAria')}><img className="brand-mark" src="/voice-remedy.png" alt=""/><span>voice<span className="brand-light">remedy</span><small>{t('studio.tagline')}</small></span></button>
       <div className="nav-label">{t('studio.navLabel')}</div>
       <nav aria-label={t('studio.navAria')}>{nav.map(({ id, icon: Icon, label }) => <button key={id} aria-current={page === id ? 'page' : undefined} className={page === id ? 'nav active' : 'nav'} onClick={() => navigate(id)}><Icon size={19}/><span>{label}</span>{page === id && <span className="nav-dot"/>}</button>)}</nav>
       <div className="sidebar-note"><Leaf size={22}/><p>{t('studio.sidebar')}<br/><strong>{t('studio.sidebarStrong')}</strong></p></div>
